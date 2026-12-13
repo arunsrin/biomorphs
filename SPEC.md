@@ -10,7 +10,10 @@
 **Biomorphs (Android)** ports and evolves the browser-based *Evolutionary Watchmaker* sandbox into a tactile, semi-educational, and genuinely entertaining mobile experience designed for regular daily play.
 
 ### Core Pillars
-1. **Semi-Educational by Discovery:** Players learn core evolutionary principles—heritable variation, trade-offs under selection pressure, genetic drift, adaptive radiation, and convergent evolution—by breeding organisms and watching them succeed or fail in live ecosystems, paired with concise, optional *"Field Notes"* rather than textbook lectures.
+1. **Semi-Educational by Discovery:** Players learn core evolutionary principles—heritable variation, **blind mutation vs. non-random cumulative selection**, trade-offs under selection pressure, pleiotropy & developmental constraints, genetic drift, adaptive radiation, and convergent evolution—by breeding organisms and watching them succeed or fail in live ecosystems, paired with concise, optional *"Field Notes"* rather than textbook lectures (see [DAWKINS_EVOLUTION_STUDY.md](./docs/research/DAWKINS_EVOLUTION_STUDY.md)).
+2. **Biological Invariants:**
+   - **Blind Variation:** `mutateGenome` MUST never inspect `EcosystemConfig` or target traits; mutations are undirected (beneficial, neutral, or deleterious).
+   - **Evolutionary Trade-offs:** Heavy armor, extra appendages, gigantism, and bioluminescence carry realistic metabolic, visibility, or agility costs.
 2. **Entertaining & Tactile Simulation:** Smooth 60fps procedural creature rendering, expressive animations (breathing, limb gait, bioluminescent pulses, predation), haptic feedback, and interactive biosphere steering.
 3. **Habit-Forming Daily Return Loop (Non-Predatory):** Give users a compelling reason to open the app regularly:
    - **Daily Biome Shift:** Every day presents a deterministic seeded biome + environmental constraint + optional adaptation goal (e.g., *"Survive 60s in Abyssal Trench + Frost + Airborne Hunters"*).
@@ -52,7 +55,7 @@ The initial Android MVP establishes full functional parity with the existing web
   - Select Offspring A or B as next-generation champion (`mutateGenome` with `subtle | moderate | radical` intensity).
   - Visual Lineage Strip with generation thumbnails and rewind/branching.
   - New Genesis (fresh Gen 0 primordial organism) & Biome Selector / Randomize Biome.
-  - Educational **"Why?" trait inspector** (explains *why* `+Bioluminescent Lure` or `-High Silhouette` affects fitness).
+  - Educational **"Why?" trait inspector** (explains *why* `+Bioluminescent Lure` or `-High Silhouette` affects fitness, plus **"Mount Improbable" cumulative fitness trajectory** chart across generations).
 
 ### 2.4 Living Biosphere (2D Real-Time Simulation)
 - **Orientation:** **Landscape** full-screen arena for wide spatial sightlines, chase/evasion dynamics, and crisp HUD layout.
@@ -79,12 +82,14 @@ Planned iteratively after MVP parity:
    - Example challenge types: *"Adapt from Gen 0 to >=85% fitness in <=12 generations"*, *"Survive 90s under Extreme Gravity"*, *"Evolve Glider Wings + Proboscis"*.
    - Streak counter + grace freeze token + calendar log.
 2. **Species Codex & Evolutionary Field Notes:**
-   - Unlockable cards for every mouthpart, limb tip, eye cluster, and biome hazard, paired with concise real-world biology analogies (e.g., *Batesian mimicry / Allen's rule / Bergman's rule / deep-sea bioluminescence*).
+   - Unlockable cards for every mouthpart, limb tip, eye cluster, biome hazard, and core Dawkins concepts (*Cumulative Selection*, *Pleiotropy*, *Allometry*, *Genetic Drift*, *Convergent Evolution*), paired with concise real-world biology analogies.
+   - Optional **"1986 Watchmaker Exhibit"**: faithful interactive recreation of Dawkins' original 9-gene recursive tree biomorphs (`dx`, `dy`, `order`) as an unlockable educational sandbox inside the Codex.
 3. **Cryo-Vault & Ambient Terrarium:**
-   - Unlimited local specimen storage in Room DB with custom species naming, full branching phylogenetic tree viewer, and an idle "Terrarium Screensaver / Tank" where multiple saved species coexist.
+   - Unlimited local specimen storage in Room DB with custom species naming, full branching phylogenetic tree viewer, 1-mutation neighbor explorer (*Biomorph Land*), and an idle "Terrarium Screensaver / Tank" where multiple saved species coexist.
 4. **Deeper Simulation Mechanics (Complexity Upgrades):**
+   - **Developmental / Arthromorph Gradient Genes:** Additive `allometricGradient` & symmetry genes demonstrating single-gene pleiotropy while staying backward-compatible with v1 Base64 DNA.
    - **Sexual Recombination (Crossover):** Breed two saved Vault specimens together rather than pure asexual mutation.
-   - **Co-evolution / Invasive Waves:** Predators and prey adapt over long biosphere runs.
+   - **Wild Evolution (Autonomous Natural Selection Mode):** Hands-off population simulation where organisms reproduce with mutation based on biosphere survival without human selection.
    - **Interactive Lab Mutagens / Gene Locking:** Pin a cherished trait (e.g., lock `wing` tips) at higher mutation cost, teaching selective constraint.
 5. **User Accounts & Cloud Sync (Optional, Later):**
    - Local-first on launch; optional Google Play Games Services sign-in for Cryo-Vault backup, daily expedition leaderboards, and achievements.

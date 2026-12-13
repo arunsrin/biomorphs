@@ -98,7 +98,14 @@ This document captures key architectural choices, rationale, and open questions 
 
 ---
 
+## ADR-011: Blind Variation & Developmental Gradient Strategy (Dawkins Fidelity)
+
+- **Decision:** Keep `mutateGenome` strictly undirected (zero dependency on `EcosystemConfig`), model explicit evolutionary trade-offs in fitness/metabolism, and layer additive **Arthromorph developmental gradient genes** (`allometricGradient`) + a **"1986 Watchmaker Exhibit"** (9-gene recursive `dx/dy` + `order`) without breaking Web v1 Base64 DNA compatibility. See [DAWKINS_EVOLUTION_STUDY.md](./research/DAWKINS_EVOLUTION_STUDY.md).
+- **Rationale:**
+  - Directly honors Dawkins' *The Blind Watchmaker* and *Climbing Mount Improbable*: mutations are blind while selection is cumulative and non-random; genes act as developmental recipes with pleiotropy and constraints rather than isolated stat sliders.
+
+---
+
 ## Open Questions (Active Research & Future Iteration)
 
-1. **Dawkins *Blind Watchmaker* Fidelity (Phase 0 Research):** How closely should we incorporate classical recursive embryology/developmental genes (tree-branching symmetries, developmental constraints, neutral drift vs directed selection) alongside or inside the current segment/limb genome?
-2. **Play Store Release Readiness (Phase 5):** Exact pricing/framing of the one-time Watchmaker's Vault cosmetic unlock once core daily loop and Cryo-Vault are mature.
+1. **Play Store Release Readiness (Phase 5):** Exact pricing/framing of the one-time Watchmaker's Vault cosmetic unlock once core daily loop and Cryo-Vault are mature.
