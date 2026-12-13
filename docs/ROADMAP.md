@@ -11,7 +11,8 @@ This roadmap is intentionally structured as **small, testable vertical slices**.
 - [x] Author `AGENTS.md`, `SPEC.md`, `docs/DESIGN_DECISIONS.md`, `docs/ROADMAP.md`
 - [x] Create Todoist project `Biomorphs Android 🧬` & seed iterative backlog
 - [x] Install JDK 21 + Android SDK (API 35: `platform-tools`, `cmdline-tools`, `build-tools`)
-- [ ] Connect a physical Android device over USB/Wi-Fi `adb` (or set up `android device remote` / ARM64 emulator workaround) and verify `adb devices`
+- [ ] Connect physical Android phone via USB or Wireless Debugging (`adb pair` / `adb connect`) and verify `adb devices`
+- [ ] Research Dawkins' *The Blind Watchmaker* biomorphs & evolutionary biology fidelity (and refine Todoist backlog based on findings)
 
 ---
 
@@ -28,7 +29,7 @@ This roadmap is intentionally structured as **small, testable vertical slices**.
 - **Slice 2.1 — Breeding Lab Screen:** Active biome selector/randomizer, side-by-side (or swipeable) 2-way offspring duel cards, `+pros`/`-cons` fitness badges, mutation intensity selector, New Genesis, haptic feedback on selection.
 - **Slice 2.2 — Lineage Strip & Rewind:** Horizontal ancestor timeline (`LineageThumbnail` equivalent) allowing tap-to-inspect and rewind/branching, persisted locally via Room/DataStore.
 - **Slice 2.3 — Living Biosphere Simulation Engine:** Port `ecosystemEngine.ts` (prey, predators, rivals, flora, ambient particles, carrying capacity, combat/apex predation, extinction debrief) to pure Kotlin + JVM simulation tests.
-- **Slice 2.4 — Living Biosphere Screen:** Full-bleed interactive Compose `Canvas` with tap-to-steer, `1x/2x/3x` speed, Pause/Resume, energy HUD, live event log, and Extinction Debrief sheet.
+- **Slice 2.4 — Living Biosphere Screen:** Full-bleed **landscape** interactive Compose `Canvas` with tap-to-steer, `1x/2x/3x` speed, Pause/Resume, energy HUD, live event log, and Extinction Debrief sheet.
 - **Slice 2.5 — DNA Share/Import & HD PNG Export:** Android Share Sheet integration, DNA import dialog with validation, and 1024×1024 PNG snapshot export to Gallery/Share.
 
 ---

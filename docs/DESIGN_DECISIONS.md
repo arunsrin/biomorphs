@@ -57,17 +57,48 @@ This document captures key architectural choices, rationale, and open questions 
 
 ## ADR-006: Windows 11 ARM64 Tooling & Device Verification Strategy
 
-- **Decision:** Build natively on Windows 11 ARM64 using `android` CLI + Microsoft OpenJDK 21 + Android SDK (API 35), and verify visually on a **physical Android device** (USB/Wi-Fi `adb`) or **remote device streaming** (`android device remote`), with optional community ARM64 WHPX emulator if needed.
+- **Decision:** Build natively on Windows 11 ARM64 using `android` CLI + Microsoft OpenJDK 21 + Android SDK (API 35), and verify visually on a **physical Android phone via `adb`** (USB or Wireless Debugging `adb pair` / `adb connect`), keeping `android device remote` as an optional fallback.
 - **Rationale:**
   - JDK 21, Gradle, Kotlin, `platform-tools` (`adb`), `cmdline-tools`, `build-tools/35.0.1`, and `platforms/android-35` all install and run cleanly on Windows 11 ARM64.
   - Google's official SDK repository currently does not distribute a `windows_arm64` `emulator` binary (`android sdk install emulator` ignores the missing host archive).
-  - Real touch responsiveness and 60fps Canvas behavior in Living Biosphere are also far better validated on a real Android phone or streamed device than a translated emulator.
+  - `android device remote` requires Google Cloud login (`android auth login`) and a configured Cloud project with Device Streaming enabled, whereas a physical Android phone via `adb` requires zero cloud setup and tests real touch + 60fps Canvas performance directly.
 
 ---
 
-## Open Questions (To Iterate On Together)
+## ADR-007: Landscape Orientation for Living Biosphere
 
-1. **Biosphere Orientation:** Should Living Biosphere run in **portrait** (seamless one-handed switching from Lab), **landscape** (wider arena like web), or **adaptive/rotatable**?
-2. **Breeding Choice Count:** Keep web's **2-way duel** (fast binary choice, great on small screens) or offer a **4-way / 6-way grid** toggle (closer to Dawkins' classic 9-morph matrix)?
-3. **Audio & Haptics:** Should we add synthesized ambient/chime audio (like `Cute Pomo` / `Biomorphs` Web Audio spirit) + subtle haptics on mutation/predation, with a quick mute toggle?
-4. **Distribution Target:** Direct debug/release APK sideloading first for personal testing, then Google Play closed testing track once Daily Mode + Vault are ready?
+- **Decision:** Run the **Living Biosphere** screen in **landscape** orientation (with Breeding Lab remaining portrait-friendly / adaptive).
+- **Rationale:**
+  - A wide horizontal arena preserves the web sandbox's chase/evasion sightlines, spatial ecology, and HUD legibility without cramming prey, predators, and flora into a narrow vertical strip.
+
+---
+
+## ADR-008: 2-Way Breeding Duel Starting Point
+
+- **Decision:** Start with a **2-way offspring duel** in the Breeding Lab (expandable to an optional N-way Dawkins grid in a later iteration if research/playtesting favors it).
+- **Rationale:**
+  - Binary comparison ("Pick Alpha or Beta") keeps decision friction low on mobile phones, makes `+pros`/`-cons` comparisons immediately scannable, and speeds up iteration in Phase 1–2.
+
+---
+
+## ADR-009: Simple Synthesized Audio + Haptics (with Optional CC0 Assets Later)
+
+- **Decision:** Use lightweight procedural audio synthesis (Android `AudioTrack` / `ToneGenerator`-style soft harmonic chimes) plus tactile haptics (`HapticFeedback`) with a persistent mute toggle. Optionally layer curated CC0 audio packs later if desired.
+- **Rationale:**
+  - Zero binary bloat, works 100% offline, and matches the playful Watchmaker feel without blocking MVP on asset licensing.
+  - Recommended free/CC0 audio sources for future polish: **Kenney.nl** (CC0 UI/Sci-Fi Audio), **Freesound.org** (filtered by CC0 license), and **OpenGameArt.org** (CC0 ambient/chime packs).
+
+---
+
+## ADR-010: Sideloaded APK Distribution First
+
+- **Decision:** Distribute initial iterations via direct debug/release APK sideloading (`adb install` / `android run`), deferring Google Play Console & Play Billing setup until Phase 5.
+- **Rationale:**
+  - Eliminates Play Console review friction while iterating rapidly on core gameplay, educational depth, and daily loop mechanics.
+
+---
+
+## Open Questions (Active Research & Future Iteration)
+
+1. **Dawkins *Blind Watchmaker* Fidelity (Phase 0 Research):** How closely should we incorporate classical recursive embryology/developmental genes (tree-branching symmetries, developmental constraints, neutral drift vs directed selection) alongside or inside the current segment/limb genome?
+2. **Play Store Release Readiness (Phase 5):** Exact pricing/framing of the one-time Watchmaker's Vault cosmetic unlock once core daily loop and Cryo-Vault are mature.

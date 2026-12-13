@@ -55,11 +55,13 @@ The initial Android MVP establishes full functional parity with the existing web
   - Educational **"Why?" trait inspector** (explains *why* `+Bioluminescent Lure` or `-High Silhouette` affects fitness).
 
 ### 2.4 Living Biosphere (2D Real-Time Simulation)
+- **Orientation:** **Landscape** full-screen arena for wide spatial sightlines, chase/evasion dynamics, and crisp HUD layout.
 - **Autonomous Multi-Agent World:**
   - Player organism + autonomous Prey (Medusa Spore, Winged Micro-Flutterer, Darting Nymph; carrying capacity 8, emergency replenishment floor 4) + Threat-specific Predators + Wild Rival Biomorphs + ambient biome particles & procedural flora.
   - Touch-to-steer target retargeting (tap anywhere in arena to guide creature; otherwise autonomous foraging/hunting AI).
   - Simulation speed (`1x / 2x / 3x`), Pause/Resume, Energy/Health HUD, Live Event Ticker.
   - Combat & Predation: High-fitness / armed apex organisms counter-attack and devour predators (`+35` energy); moderate fitness repels; low fitness takes damage.
+  - **Audio & Haptics:** Subtle synthesized audio cues (selection, feeding, apex milestone, extinction) and tactile haptics with an accessible mute toggle.
   - **Extinction Debrief:** Post-mortem diagnostic card identifying unadapted traits and suggesting specific Breeding Lab targets.
 
 ### 2.5 DNA Interoperability & Export
