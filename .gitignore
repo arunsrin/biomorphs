@@ -1,0 +1,26 @@
+# Git worktrees
+.worktrees/
+
+# Gradle & Android build artifacts
+.gradle/
+build/
+*/build/
+app/release/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local IDE & SDK configuration
+.idea/
+*.iml
+local.properties
+.cxx/
+.kotlin/
+captures/
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
