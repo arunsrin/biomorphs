@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../data/apiClient';
+import { clearGuestLineage } from '../data/lineageStorage';
 import * as canvasModule from './canvas';
 import { BreedingLab } from './BreedingLab';
 
@@ -7,6 +9,8 @@ describe('BreedingLab', () => {
   const origGetContext = HTMLCanvasElement.prototype.getContext;
 
   beforeEach(() => {
+    localStorage.clear();
+    clearGuestLineage();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -154,5 +158,60 @@ describe('BreedingLab', () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
 
     await waitFor(() => expect(revokeUrlSpy).toHaveBeenCalledWith('blob:mock-url'), { timeout: 2000 });
+  });
+
+  it('persists lineage locally across remount and supports rewind + branching', () => {
+    const { unmount } = render(<BreedingLab />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
+    expect(screen.getByText('3 generations recorded')).toBeInTheDocument();
+
+    // Unmount and remount — guest lineage restores at Generation 2
+    unmount();
+    render(<BreedingLab />);
+    expect(screen.getByRole('heading', { name: /Generation 2/i })).toBeInTheDocument();
+    expect(screen.getByText('3 generations recorded')).toBeInTheDocument();
+
+    // Rewind to Generation 0 and branch via Offspring B
+    fireEvent.click(screen.getByRole('button', { name: /Rewind to Generation 0/i }));
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Rewind to Generation 0.*branch point/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('merges guest lineage into account on login and syncs subsequent generations', async () => {
+    const syncSpy = vi
+      .spyOn(apiClient, 'syncLineage')
+      .mockImplementation(async (nodes) => ({ mergedCount: nodes.length, nodes }));
+
+    const { rerender } = render(<BreedingLab user={null} />);
+    expect(screen.getByText('Saved on device')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+    expect(syncSpy).not.toHaveBeenCalled();
+
+    // User signs in -> local guest nodes merge upward
+    rerender(
+      <BreedingLab
+        user={{ id: 'u1', username: 'darwin_42', displayName: 'Charles', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Synced to account')).toBeInTheDocument();
+    });
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(syncSpy.mock.calls[0]?.[0]).toHaveLength(2);
+
+    // Subsequent breed pushes newly created node
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
+    await waitFor(() => {
+      expect(syncSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(syncSpy.mock.calls[1]?.[0]).toHaveLength(1);
   });
 });

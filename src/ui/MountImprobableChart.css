@@ -1,0 +1,104 @@
+.mount-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mount-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mount-title {
+  margin: 0.1rem 0 0;
+  font-size: 1rem;
+}
+
+.mount-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mount-stat {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.mount-stat.is-up {
+  background: var(--status-ok-soft);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--status-ok);
+}
+
+.mount-stat.is-down {
+  background: var(--status-err-soft);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: var(--status-err);
+}
+
+.mount-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.mount-apex-line {
+  stroke: rgba(251, 191, 36, 0.45);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.mount-apex-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  fill: var(--status-warn);
+}
+
+.mount-base-line {
+  stroke: rgba(148, 163, 184, 0.2);
+  stroke-width: 1;
+}
+
+.mount-line {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mount-dot {
+  fill: var(--bg-surface);
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: r 120ms ease;
+}
+
+.mount-dot:hover,
+.mount-dot:focus-visible {
+  fill: var(--accent-primary);
+  outline: none;
+}
+
+.mount-dot.is-active {
+  fill: var(--accent-primary);
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
+
+.mount-axis-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  fill: var(--text-muted);
+}

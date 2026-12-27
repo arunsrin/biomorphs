@@ -1,0 +1,124 @@
+.lineage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.lineage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.lineage-title {
+  margin: 0.1rem 0 0;
+  font-size: 1rem;
+}
+
+.sync-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.sync-pill.is-synced {
+  background: var(--status-ok-soft);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--status-ok);
+}
+
+.sync-pill.is-syncing {
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent-primary);
+}
+
+.sync-pill.is-error {
+  color: var(--status-warn);
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.12);
+}
+
+.lineage-scroll {
+  display: flex;
+  gap: 0.55rem;
+  overflow-x: auto;
+  padding: 0.15rem 0.1rem 0.45rem;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+  scrollbar-width: thin;
+}
+
+.lineage-item {
+  flex: 0 0 auto;
+}
+
+.lineage-node-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--text-secondary);
+  transition: border-color 120ms ease, transform 80ms ease, background-color 120ms ease;
+}
+
+.lineage-node-btn:hover {
+  border-color: var(--border-accent);
+  background: var(--bg-elevated);
+}
+
+.lineage-node-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.lineage-node-btn.is-active {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.lineage-thumb {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, #16243d 0%, #0b1120 100%);
+  display: grid;
+  place-items: center;
+}
+
+.branch-mark {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 0.62rem;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: var(--status-warn);
+}
+
+.lineage-gen {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.lineage-fit {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--accent-primary);
+}

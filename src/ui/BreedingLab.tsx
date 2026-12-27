@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiClient, type AuthUser } from '../data/apiClient';
+import { loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
+import type { LineageNode } from '../data/lineageTypes';
+import {
+  createNodeId,
+  getAncestorPath,
+  getBranchChildCounts,
+  mergeLineageNodes,
+  pruneLineageNodes,
+} from '../data/lineageUtils';
 import {
   calculateFitness,
   CLIMATES,
@@ -22,11 +32,15 @@ import {
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
+import { LineageStrip, type SyncStateLabel } from './LineageStrip';
+import { MountImprobableChart } from './MountImprobableChart';
 import './BreedingLab.css';
 
 export interface BreedingLabProps {
   /** Disable global keyboard shortcuts while a modal dialog (e.g. AuthModal) is open. */
   shortcutsDisabled?: boolean;
+  /** Currently signed-in account, or null when playing as guest. */
+  user?: AuthUser | null;
 }
 
 interface OffspringSlot {
@@ -44,6 +58,11 @@ interface LabState {
   ecosystem: EcosystemConfig;
   intensity: MutationIntensity;
   nextSeed: number;
+  activeRunId: string;
+  activeNodeId: string;
+  nodes: LineageNode[];
+  /** True while the user hasn't interacted yet on a brand-new default Gen 0 seed. */
+  isFreshDefault: boolean;
   announcement: string;
 }
 
@@ -76,14 +95,48 @@ function breedPair(
 }
 
 function createInitialLabState(): LabState {
-  const parentRng = createSeededRng(INITIAL_SEED);
-  const parent = createGenesisGenome(parentRng);
+  const intensity: MutationIntensity = 'moderate';
+  const saved = loadGuestLineage();
+  if (saved && saved.nodes.length > 0) {
+    const activeNode =
+      saved.nodes.find((n) => n.id === saved.activeNodeId) ?? saved.nodes[saved.nodes.length - 1]!;
+    const seedCursor = (activeNode.generation * 97 + INITIAL_SEED + saved.nodes.length * 13) % 2147483647;
+    const { offspringA, offspringB, nextSeed } = breedPair(activeNode.genome, intensity, seedCursor);
+    return {
+      generation: activeNode.generation,
+      parent: activeNode.genome,
+      parentSeed: seedCursor,
+      offspringA,
+      offspringB,
+      ecosystem: activeNode.biome,
+      intensity,
+      nextSeed,
+      activeRunId: activeNode.runId,
+      activeNodeId: activeNode.id,
+      nodes: saved.nodes,
+      isFreshDefault: false,
+      announcement: '',
+    };
+  }
+
+  const parent = createGenesisGenome(createSeededRng(INITIAL_SEED));
   const ecosystem: EcosystemConfig = {
     terrain: 'murky-swamp',
     climate: 'oxygen-surge',
     threat: 'apex-stalkers',
   };
-  const intensity: MutationIntensity = 'moderate';
+  const rootId = createNodeId('node');
+  const runId = createNodeId('run');
+  const rootNode: LineageNode = {
+    id: rootId,
+    runId,
+    parentNodeId: null,
+    generation: 0,
+    genome: parent,
+    biome: ecosystem,
+    fitness: calculateFitness(parent, ecosystem).score,
+    createdAt: Date.now(),
+  };
   const { offspringA, offspringB, nextSeed } = breedPair(parent, intensity, INITIAL_SEED);
   return {
     generation: 0,
@@ -94,6 +147,10 @@ function createInitialLabState(): LabState {
     ecosystem,
     intensity,
     nextSeed,
+    activeRunId: runId,
+    activeNodeId: rootId,
+    nodes: [rootNode],
+    isFreshDefault: true,
     announcement: '',
   };
 }
@@ -174,10 +231,18 @@ function DiffChips({ changes }: DiffChipsProps) {
   );
 }
 
-export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
+export function BreedingLab({ shortcutsDisabled = false, user = null }: BreedingLabProps) {
   const [state, setState] = useState<LabState>(createInitialLabState);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<SyncStateLabel>('local');
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const lastPushedCountRef = useRef(0);
+  const syncedUserIdRef = useRef<string | null>(null);
 
   const terrainMeta = useMemo(() => getTerrainMeta(state.ecosystem.terrain), [state.ecosystem.terrain]);
   const climateMeta = useMemo(() => getClimateMeta(state.ecosystem.climate), [state.ecosystem.climate]);
@@ -204,15 +269,137 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
     [state.parent, state.offspringB.genome],
   );
 
-  const selectOffspring = useCallback((choice: 'A' | 'B') => {
-    setExportStatus(null);
-    setExportError(null);
-    setState((prev) => {
+  const activePath = useMemo(
+    () => getAncestorPath(state.nodes, state.activeNodeId),
+    [state.nodes, state.activeNodeId],
+  );
+  const branchCounts = useMemo(() => getBranchChildCounts(state.nodes), [state.nodes]);
+
+  // Persist guest lineage locally on every timeline change.
+  useEffect(() => {
+    saveGuestLineage({
+      activeRunId: state.activeRunId,
+      activeNodeId: state.activeNodeId,
+      nodes: state.nodes,
+    });
+  }, [state.activeRunId, state.activeNodeId, state.nodes]);
+
+  // Merge guest lineage upward when a user signs in (or pull cloud lineage on a fresh device).
+  useEffect(() => {
+    if (!user) {
+      syncedUserIdRef.current = null;
+      lastPushedCountRef.current = 0;
+      setSyncState('local');
+      return;
+    }
+
+    if (syncedUserIdRef.current === user.id) return;
+    let active = true;
+    const currentUserId = user.id;
+    syncedUserIdRef.current = currentUserId;
+    setSyncState('syncing');
+
+    const snapshot = stateRef.current;
+    const payloadNodes = snapshot.isFreshDefault
+      ? []
+      : pruneLineageNodes(snapshot.nodes, snapshot.activeRunId, 200);
+
+    apiClient
+      .syncLineage(payloadNodes)
+      .then((res) => {
+        if (!active || userRef.current?.id !== currentUserId) return;
+        setState((prev) => {
+          const merged = mergeLineageNodes(prev.nodes, res.nodes);
+          const shouldRestoreCloud =
+            prev.isFreshDefault && res.nodes.length > 0;
+          if (!shouldRestoreCloud) {
+            lastPushedCountRef.current = merged.length;
+            return {
+              ...prev,
+              nodes: merged,
+            };
+          }
+          const latestCloud = res.nodes[res.nodes.length - 1]!;
+          const seedCursor = nextRandomSeed(prev.nextSeed + 53);
+          const { offspringA, offspringB, nextSeed } = breedPair(
+            latestCloud.genome,
+            prev.intensity,
+            seedCursor,
+          );
+          lastPushedCountRef.current = res.nodes.length;
+          return {
+            ...prev,
+            generation: latestCloud.generation,
+            parent: latestCloud.genome,
+            parentSeed: seedCursor,
+            offspringA,
+            offspringB,
+            ecosystem: latestCloud.biome,
+            nextSeed,
+            activeRunId: latestCloud.runId,
+            activeNodeId: latestCloud.id,
+            nodes: res.nodes,
+            isFreshDefault: false,
+            announcement: `Loaded Generation ${latestCloud.generation} from your account.`,
+          };
+        });
+        setSyncState('synced');
+      })
+      .catch(() => {
+        if (!active || userRef.current?.id !== currentUserId) return;
+        syncedUserIdRef.current = null;
+        setSyncState('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const pushNodesQuietly = useCallback((nodesToSync: LineageNode[]) => {
+    const activeUser = userRef.current;
+    if (!activeUser || nodesToSync.length === 0) return;
+
+    const currentUserId = activeUser.id;
+    setSyncState('syncing');
+    apiClient
+      .syncLineage(nodesToSync)
+      .then((res) => {
+        if (userRef.current?.id !== currentUserId) return;
+        lastPushedCountRef.current = res.nodes.length;
+        setSyncState('synced');
+      })
+      .catch(() => {
+        if (userRef.current?.id !== currentUserId) return;
+        setSyncState('error');
+      });
+  }, []);
+
+  const selectOffspring = useCallback(
+    (choice: 'A' | 'B') => {
+      setExportStatus(null);
+      setExportError(null);
+      const prev = stateRef.current;
       const chosen = choice === 'A' ? prev.offspringA : prev.offspringB;
       const nextGen = prev.generation + 1;
-      const { offspringA, offspringB, nextSeed } = breedPair(chosen.genome, prev.intensity, prev.nextSeed);
       const nextScore = calculateFitness(chosen.genome, prev.ecosystem).score;
-      return {
+      const newNode: LineageNode = {
+        id: createNodeId('node'),
+        runId: prev.activeRunId,
+        parentNodeId: prev.activeNodeId,
+        generation: nextGen,
+        genome: chosen.genome,
+        biome: prev.ecosystem,
+        fitness: nextScore,
+        createdAt: Date.now(),
+      };
+      const { offspringA, offspringB, nextSeed } = breedPair(
+        chosen.genome,
+        prev.intensity,
+        prev.nextSeed,
+      );
+
+      setState({
         ...prev,
         generation: nextGen,
         parent: chosen.genome,
@@ -220,7 +407,41 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
         offspringA,
         offspringB,
         nextSeed,
+        activeNodeId: newNode.id,
+        nodes: [...prev.nodes, newNode],
+        isFreshDefault: false,
         announcement: `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).`,
+      });
+
+      const pendingNodes = prev.isFreshDefault ? [prev.nodes[0]!, newNode] : [newNode];
+      pushNodesQuietly(pendingNodes.filter(Boolean));
+    },
+    [pushNodesQuietly],
+  );
+
+  const rewindToNode = useCallback((node: LineageNode) => {
+    setExportStatus(null);
+    setExportError(null);
+    setState((prev) => {
+      const seedCursor = nextRandomSeed(prev.nextSeed + 29);
+      const { offspringA, offspringB, nextSeed } = breedPair(
+        node.genome,
+        prev.intensity,
+        seedCursor,
+      );
+      return {
+        ...prev,
+        generation: node.generation,
+        parent: node.genome,
+        parentSeed: seedCursor,
+        offspringA,
+        offspringB,
+        ecosystem: node.biome,
+        nextSeed,
+        activeRunId: node.runId,
+        activeNodeId: node.id,
+        isFreshDefault: false,
+        announcement: `Rewound to Generation ${node.generation} (Fitness ${node.fitness}). Select an offspring to start a new branch.`,
       };
     });
   }, []);
@@ -266,22 +487,37 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
   const handleNewGenesis = useCallback(() => {
     setExportStatus(null);
     setExportError(null);
-    setState((prev) => {
-      const parentSeed = nextRandomSeed(prev.nextSeed + 211);
-      const parent = createGenesisGenome(createSeededRng(parentSeed));
-      const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
-      return {
-        ...prev,
-        generation: 0,
-        parent,
-        parentSeed,
-        offspringA,
-        offspringB,
-        nextSeed,
-        announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
-      };
+    const prev = stateRef.current;
+    const parentSeed = nextRandomSeed(prev.nextSeed + 211);
+    const parent = createGenesisGenome(createSeededRng(parentSeed));
+    const runId = createNodeId('run');
+    const rootNode: LineageNode = {
+      id: createNodeId('node'),
+      runId,
+      parentNodeId: null,
+      generation: 0,
+      genome: parent,
+      biome: prev.ecosystem,
+      fitness: calculateFitness(parent, prev.ecosystem).score,
+      createdAt: Date.now(),
+    };
+    const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
+    setState({
+      ...prev,
+      generation: 0,
+      parent,
+      parentSeed,
+      offspringA,
+      offspringB,
+      nextSeed,
+      activeRunId: runId,
+      activeNodeId: rootNode.id,
+      nodes: [...prev.nodes, rootNode],
+      isFreshDefault: false,
+      announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
     });
-  }, []);
+    pushNodesQuietly([rootNode]);
+  }, [pushNodesQuietly]);
 
   const updateBiomeAxis = useCallback(
     <K extends keyof EcosystemConfig>(axis: K, value: EcosystemConfig[K]) => {
@@ -571,6 +807,22 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
           </article>
         ))}
       </section>
+
+      {/* Lineage Strip & Mount Improbable Elevation Curve */}
+      <div className="lineage-grid">
+        <LineageStrip
+          nodes={activePath}
+          activeNodeId={state.activeNodeId}
+          branchCounts={branchCounts}
+          syncState={syncState}
+          onSelectNode={rewindToNode}
+        />
+        <MountImprobableChart
+          nodes={activePath}
+          activeNodeId={state.activeNodeId}
+          onSelectNode={rewindToNode}
+        />
+      </div>
 
       <footer className="lab-footnote">
         <span>

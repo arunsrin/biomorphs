@@ -16,6 +16,7 @@ import {
   validatePassword,
   verifyPassword,
 } from './auth';
+import { listUserLineageNodes, parseIncomingLineageNodes } from './lineage';
 import type { AuthUser, Env, HealthResponse } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -421,6 +422,102 @@ app.post('/api/auth/recover', async (c) => {
     user: toAuthUser(row),
     recoveryCode: nextCode,
   });
+});
+
+app.get('/api/lineage', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const rawRunId = c.req.query('runId')?.trim();
+  const runId = rawRunId && rawRunId.length <= 100 ? rawRunId : undefined;
+  const nodes = await listUserLineageNodes(c.env.biomorphs_db, user.id, runId);
+  return c.json({ nodes });
+});
+
+app.post('/api/lineage/sync', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const body = await readJsonObject(c);
+  if (!body) {
+    return c.json({ error: 'Invalid JSON request body.' }, 400);
+  }
+
+  const parsed = parseIncomingLineageNodes(body.nodes);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error }, 400);
+  }
+
+  let mergedCount = 0;
+  if (parsed.nodes.length > 0) {
+    // Load IDs owned by this user so parent_node_id can never reference another user's row.
+    const existingRows = await c.env.biomorphs_db
+      .prepare('SELECT id FROM lineage_nodes WHERE user_id = ?')
+      .bind(user.id)
+      .all<{ id: string }>();
+    const ownedIds = new Set<string>((existingRows.results ?? []).map((r) => r.id));
+
+    // Check if any incoming IDs are already claimed by a different user.
+    const foreignIds = new Set<string>();
+    const candidateIds = parsed.nodes.map((n) => n.id).filter((id) => !ownedIds.has(id));
+    if (candidateIds.length > 0) {
+      // D1 limits bound params per query; chunk safely at 80 IDs.
+      for (let i = 0; i < candidateIds.length; i += 80) {
+        const chunk = candidateIds.slice(i, i + 80);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const conflictRows = await c.env.biomorphs_db
+          .prepare(
+            `SELECT id FROM lineage_nodes WHERE user_id != ? AND id IN (${placeholders})`,
+          )
+          .bind(user.id, ...chunk)
+          .all<{ id: string }>();
+        for (const row of conflictRows.results ?? []) {
+          foreignIds.add(row.id);
+        }
+      }
+    }
+
+    const statements: D1PreparedStatement[] = [];
+    for (const node of parsed.nodes) {
+      if (foreignIds.has(node.id)) continue;
+      const safeParentId =
+        node.parentNodeId && ownedIds.has(node.parentNodeId) ? node.parentNodeId : null;
+      statements.push(
+        c.env.biomorphs_db
+          .prepare(
+            `INSERT OR IGNORE INTO lineage_nodes
+               (id, user_id, run_id, parent_node_id, generation, genome_json, biome_json, fitness, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            node.id,
+            user.id,
+            node.runId,
+            safeParentId,
+            node.generation,
+            JSON.stringify(node.genome),
+            JSON.stringify(node.biome),
+            node.fitness,
+            node.createdAt,
+          ),
+      );
+      ownedIds.add(node.id);
+    }
+
+    if (statements.length > 0) {
+      const batchResults = await c.env.biomorphs_db.batch(statements);
+      for (const res of batchResults) {
+        mergedCount += res.meta.changes ?? 0;
+      }
+    }
+  }
+
+  const nodes = await listUserLineageNodes(c.env.biomorphs_db, user.id);
+  return c.json({ mergedCount, nodes });
 });
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

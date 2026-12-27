@@ -37,6 +37,18 @@ interface SessionRec {
   expires_at: number;
 }
 
+interface LineageRec {
+  id: string;
+  user_id: string;
+  run_id: string;
+  parent_node_id: string | null;
+  generation: number;
+  genome_json: string;
+  biome_json: string;
+  fitness: number;
+  created_at: number;
+}
+
 /**
  * Lightweight in-memory D1 mock supporting the exact SQL statements issued by worker/index.ts.
  */
@@ -45,6 +57,7 @@ function createMockD1() {
   const identities: IdentityRec[] = [];
   const recoveryCodes: RecoveryRec[] = [];
   const sessions: SessionRec[] = [];
+  const lineageNodes: LineageRec[] = [];
   let forceNextRegisterUniqueRace = false;
 
   const execStmt = (sql: string, params: unknown[]) => {
@@ -190,6 +203,52 @@ function createMockD1() {
       if (user) user.updated_at = Number(params[0]);
       return { first: null, changes: user ? 1 : 0 };
     }
+    if (normalized === 'SELECT id FROM lineage_nodes WHERE user_id = ?') {
+      const rows = lineageNodes
+        .filter((n) => n.user_id === String(params[0]))
+        .map((n) => ({ id: n.id }));
+      return { first: rows[0] ?? null, results: rows, changes: 0 };
+    }
+    if (normalized.startsWith('SELECT id FROM lineage_nodes WHERE user_id != ? AND id IN')) {
+      const userId = String(params[0]);
+      const ids = new Set(params.slice(1).map(String));
+      const rows = lineageNodes
+        .filter((n) => n.user_id !== userId && ids.has(n.id))
+        .map((n) => ({ id: n.id }));
+      return { first: rows[0] ?? null, results: rows, changes: 0 };
+    }
+    if (normalized.startsWith('INSERT OR IGNORE INTO lineage_nodes')) {
+      const id = String(params[0]);
+      if (lineageNodes.some((n) => n.id === id)) {
+        return { first: null, changes: 0 };
+      }
+      lineageNodes.push({
+        id,
+        user_id: String(params[1]),
+        run_id: String(params[2]),
+        parent_node_id: params[3] === null ? null : String(params[3]),
+        generation: Number(params[4]),
+        genome_json: String(params[5]),
+        biome_json: String(params[6]),
+        fitness: Number(params[7]),
+        created_at: Number(params[8]),
+      });
+      return { first: null, changes: 1 };
+    }
+    if (normalized.includes('FROM lineage_nodes WHERE user_id = ? AND run_id = ?')) {
+      const rows = lineageNodes
+        .filter((n) => n.user_id === String(params[0]) && n.run_id === String(params[1]))
+        .sort((a, b) => b.created_at - a.created_at || b.generation - a.generation)
+        .slice(0, Number(params[2]));
+      return { first: rows[0] ?? null, results: rows, changes: 0 };
+    }
+    if (normalized.includes('FROM lineage_nodes WHERE user_id = ? ORDER BY created_at DESC')) {
+      const rows = lineageNodes
+        .filter((n) => n.user_id === String(params[0]))
+        .sort((a, b) => b.created_at - a.created_at || b.generation - a.generation)
+        .slice(0, Number(params[1]));
+      return { first: rows[0] ?? null, results: rows, changes: 0 };
+    }
     throw new Error(`Unhandled SQL in mock D1: ${normalized}`);
   };
 
@@ -198,6 +257,10 @@ function createMockD1() {
     params,
     bind: (...nextParams: unknown[]) => makeStmt(sql, nextParams),
     first: async <T,>() => execStmt(sql, params).first as T | null,
+    all: async <T,>() => {
+      const res = execStmt(sql, params) as { results?: T[] };
+      return { success: true, results: res.results ?? [] };
+    },
     run: async () => {
       const res = execStmt(sql, params);
       return { success: true, meta: { changes: res.changes } };
@@ -435,5 +498,189 @@ describe('worker HTTP routes', () => {
     // Reusing the old code fails
     const reuse = await makeRecoverReq();
     expect(reuse.status).toBe(401);
+  });
+
+  it('syncs, deduplicates, filters by runId, and isolates lineage nodes across users', async () => {
+    const mock = createMockD1();
+    const env = createEnv(mock.db);
+
+    const sampleGenome = {
+      schemaVersion: 1,
+      segments: [
+        { width: 24, height: 22, yOffset: 0 },
+        { width: 28, height: 26, yOffset: 1 },
+      ],
+      limbPairs: [
+        { length1: 22, length2: 18, angle1: 0.3, angle2: 0.4, thickness: 4, tipType: 'taper' },
+      ],
+      antennaCount: 2,
+      antennaLength: 20,
+      antennaCurve: 0.1,
+      antennaTip: 'bulb',
+      eyeCount: 2,
+      eyeSize: 5,
+      eyeSpacing: 0.6,
+      headApparatus: 'none',
+      serrations: false,
+      primaryHue: 180,
+      secondaryHue: 220,
+      glowHue: 170,
+      markingsCount: 2,
+      markingsStyle: 'dots',
+      glowIntensity: 0.25,
+      asymmetry: 0,
+      allometricGradient: 0,
+    };
+    const biome = { terrain: 'murky-swamp', climate: 'oxygen-surge', threat: 'apex-stalkers' };
+
+    // Unauthenticated requests are rejected
+    expect((await app.request('https://biomorphs.arunsr.in/api/lineage', {}, env)).status).toBe(401);
+    expect(
+      (
+        await app.request(
+          'https://biomorphs.arunsr.in/api/lineage/sync',
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"nodes":[]}' },
+          env,
+        )
+      ).status,
+    ).toBe(401);
+
+    // Register User A & User B
+    const regA = await app.request(
+      'https://biomorphs.arunsr.in/api/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'user_alpha', password: 'password-alpha' }),
+      },
+      env,
+    );
+    const cookieA = extractCookiePair(regA.headers.get('set-cookie'));
+
+    const regB = await app.request(
+      'https://biomorphs.arunsr.in/api/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'user_beta', password: 'password-beta' }),
+      },
+      env,
+    );
+    const cookieB = extractCookiePair(regB.headers.get('set-cookie'));
+
+    const nodeRoot = {
+      id: 'node_root_a',
+      runId: 'run_a1',
+      parentNodeId: null,
+      generation: 0,
+      genome: sampleGenome,
+      biome,
+      fitness: 55,
+      createdAt: 1000,
+    };
+    const nodeChild = {
+      id: 'node_child_a',
+      runId: 'run_a1',
+      parentNodeId: 'node_root_a',
+      generation: 1,
+      genome: sampleGenome,
+      biome,
+      fitness: 70,
+      createdAt: 2000,
+    };
+    const nodeOtherRun = {
+      id: 'node_other_a',
+      runId: 'run_a2',
+      parentNodeId: null,
+      generation: 0,
+      genome: sampleGenome,
+      biome,
+      fitness: 48,
+      createdAt: 3000,
+    };
+
+    // Send child before parent to verify server orders inserts parent-first
+    const syncA = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({ nodes: [nodeChild, nodeRoot, nodeOtherRun] }),
+      },
+      env,
+    );
+    expect(syncA.status).toBe(200);
+    const syncABody = (await syncA.json()) as { mergedCount: number; nodes: { id: string }[] };
+    expect(syncABody.mergedCount).toBe(3);
+    expect(syncABody.nodes.map((n) => n.id)).toEqual(['node_root_a', 'node_child_a', 'node_other_a']);
+
+    // Idempotent re-sync inserts 0 duplicates
+    const resyncA = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({ nodes: [nodeRoot, nodeChild] }),
+      },
+      env,
+    );
+    expect(((await resyncA.json()) as { mergedCount: number }).mergedCount).toBe(0);
+
+    // Filtering by runId
+    const filtered = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage?runId=run_a1',
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    expect(((await filtered.json()) as { nodes: { id: string }[] }).nodes.map((n) => n.id)).toEqual([
+      'node_root_a',
+      'node_child_a',
+    ]);
+
+    // User B cannot steal User A's node ID or link parentNodeId to User A's node
+    const syncB = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB },
+        body: JSON.stringify({
+          nodes: [
+            nodeRoot, // collides with User A's ID -> skipped
+            {
+              id: 'node_b_child',
+              runId: 'run_b1',
+              parentNodeId: 'node_root_a', // foreign parent -> coerced to null
+              generation: 1,
+              genome: sampleGenome,
+              biome,
+              fitness: 60,
+              createdAt: 4000,
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(syncB.status).toBe(200);
+    const syncBBody = (await syncB.json()) as {
+      mergedCount: number;
+      nodes: { id: string; parentNodeId: string | null }[];
+    };
+    expect(syncBBody.mergedCount).toBe(1);
+    expect(syncBBody.nodes).toHaveLength(1);
+    expect(syncBBody.nodes[0]?.id).toBe('node_b_child');
+    expect(syncBBody.nodes[0]?.parentNodeId).toBeNull();
+
+    // Invalid payload returns 400
+    const badSync = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({ nodes: 'not-an-array' }),
+      },
+      env,
+    );
+    expect(badSync.status).toBe(400);
   });
 });
