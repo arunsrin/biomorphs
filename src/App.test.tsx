@@ -92,14 +92,22 @@ describe('App walking skeleton & AuthModal', () => {
     expect(screen.getByText('Signed in as @darwin_42')).toBeInTheDocument();
   });
 
-  it('closes auth modal on Escape key', async () => {
+  it('closes auth modal on Escape key and disables BreedingLab shortcuts while open', async () => {
     render(<App />);
     await screen.findByText('Worker: ready');
+
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /sign in \/ create account/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
 });
