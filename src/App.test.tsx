@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
 describe('App walking skeleton & AuthModal', () => {
+  const origGetContext = HTMLCanvasElement.prototype.getContext;
+
   beforeEach(() => {
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -49,6 +52,7 @@ describe('App walking skeleton & AuthModal', () => {
   });
 
   afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = origGetContext;
     vi.unstubAllGlobals();
   });
 
