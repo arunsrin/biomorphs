@@ -2,53 +2,40 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
-describe('App walking skeleton & AuthModal', () => {
+describe('App & AuthModal', () => {
   const origGetContext = HTMLCanvasElement.prototype.getContext;
+  let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.endsWith('/api/health')) {
-          return new Response(
-            JSON.stringify({
-              ok: true,
-              service: 'biomorphs',
-              db: 'connected',
-              r2: 'bound',
-              timestamp: '2026-12-27T00:00:00.000Z',
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        if (url.endsWith('/api/auth/register')) {
-          return new Response(
-            JSON.stringify({
-              user: {
-                id: 'u1',
-                username: 'darwin_42',
-                displayName: 'Charles',
-                createdAt: 1,
-              },
-              recoveryCode: 'BIO-ABCD-EFGH-JKLM',
-            }),
-            { status: 201, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        if (url.endsWith('/api/auth/logout')) {
-          return new Response(JSON.stringify({ error: 'Network hiccup' }), {
-            status: 500,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        return new Response(JSON.stringify({ user: null }), {
-          status: 200,
+    fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/register')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'u1',
+              username: 'darwin_42',
+              displayName: 'Charles',
+              createdAt: 1,
+            },
+            recoveryCode: 'BIO-ABCD-EFGH-JKLM',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/auth/logout')) {
+        return new Response(JSON.stringify({ error: 'Network hiccup' }), {
+          status: 500,
           headers: { 'Content-Type': 'application/json' },
         });
-      }),
-    );
+      }
+      return new Response(JSON.stringify({ user: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
@@ -56,17 +43,22 @@ describe('App walking skeleton & AuthModal', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders guest header and live Worker/D1/R2 status badges', async () => {
+  it('renders clean game-focused header without backend status text or health polling', async () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'Biomorphs' })).toBeInTheDocument();
     expect(screen.getByText('Playing as guest')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign in \/ create account/i })).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('Worker: ready')).toBeInTheDocument();
-      expect(screen.getByText('D1: connected')).toBeInTheDocument();
-      expect(screen.getByText('R2: bound')).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
     });
+
+    expect(screen.queryByText(/Worker:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/D1:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/R2:/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Backend status')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/health'))).toBe(false);
   });
 
   it('marks user signed in even when recovery-code modal is closed via X, and surfaces logout errors', async () => {
@@ -94,7 +86,9 @@ describe('App walking skeleton & AuthModal', () => {
 
   it('closes auth modal on Escape key and disables BreedingLab shortcuts while open', async () => {
     render(<App />);
-    await screen.findByText('Worker: ready');
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    });
 
     expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
 

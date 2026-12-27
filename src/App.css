@@ -46,12 +46,6 @@
   color: var(--text-secondary);
 }
 
-.topbar-status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -62,29 +56,4 @@
 .user-pill {
   font-size: 0.85rem;
   color: var(--text-secondary);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.22rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-family: var(--font-mono);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.badge.is-ok {
-  background: var(--status-ok-soft);
-  border-color: rgba(52, 211, 153, 0.35);
-  color: var(--status-ok);
-}
-
-.badge.is-err {
-  background: var(--status-err-soft);
-  border-color: rgba(248, 113, 113, 0.35);
-  color: var(--status-err);
 }
