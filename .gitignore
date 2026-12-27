@@ -1,23 +1,16 @@
 # Git worktrees
 .worktrees/
 
-# Gradle & Android build artifacts
-.gradle/
-build/
-*/build/
-app/release/
-*.apk
-*.aab
-*.ap_
-*.dex
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
 
-# Local IDE & SDK configuration
-.idea/
-*.iml
-local.properties
-.cxx/
-.kotlin/
-captures/
+# Cloudflare / Wrangler local state & secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+biomorphs-db.json
 
 # Logs & OS artifacts
 *.log
