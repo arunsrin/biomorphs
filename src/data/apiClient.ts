@@ -1,3 +1,9 @@
+import type {
+  LineageListResponse,
+  LineageNode,
+  LineageSyncResponse,
+} from './lineageTypes';
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -59,5 +65,14 @@ export const apiClient = {
     requestJson<AuthResponse>('/api/auth/recover', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  getLineage: (runId?: string) =>
+    requestJson<LineageListResponse>(
+      runId ? `/api/lineage?runId=${encodeURIComponent(runId)}` : '/api/lineage',
+    ),
+  syncLineage: (nodes: LineageNode[]) =>
+    requestJson<LineageSyncResponse>('/api/lineage/sync', {
+      method: 'POST',
+      body: JSON.stringify({ nodes }),
     }),
 };

@@ -87,7 +87,7 @@ export function App() {
         </p>
       )}
 
-      <BreedingLab shortcutsDisabled={authOpen} />
+      <BreedingLab shortcutsDisabled={authOpen} user={user} />
 
       {authOpen && (
         <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />

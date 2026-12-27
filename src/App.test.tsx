@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearGuestLineage } from './data/lineageStorage';
 import { App } from './App';
 
 describe('App & AuthModal', () => {
@@ -7,6 +8,8 @@ describe('App & AuthModal', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    localStorage.clear();
+    clearGuestLineage();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
     fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -27,6 +30,12 @@ describe('App & AuthModal', () => {
       if (url.endsWith('/api/auth/logout')) {
         return new Response(JSON.stringify({ error: 'Network hiccup' }), {
           status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/lineage/sync')) {
+        return new Response(JSON.stringify({ mergedCount: 0, nodes: [] }), {
+          status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }

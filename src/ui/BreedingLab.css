@@ -421,10 +421,18 @@
   flex-wrap: wrap;
 }
 
+.lineage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
 @media (max-width: 760px) {
   .biome-controls,
   .pressure-strip,
-  .duel-grid {
+  .duel-grid,
+  .lineage-grid {
     grid-template-columns: 1fr;
   }
 
