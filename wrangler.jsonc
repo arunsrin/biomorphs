@@ -29,5 +29,6 @@
       "bucket_name": "biomorphs-assets"
     }
   ],
+  "preview_urls": true,
   "previews": {}
 }
