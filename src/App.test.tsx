@@ -113,4 +113,22 @@ describe('App & AuthModal', () => {
     fireEvent.keyDown(window, { key: '1' });
     expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
+
+  it('launches Living Biosphere from Breeding Lab, disables lab shortcuts while active, and returns cleanly', async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Enter Biosphere/i }));
+    expect(screen.getByRole('region', { name: 'Living Biosphere simulation' })).toBeInTheDocument();
+
+    // Speed shortcut '2' should activate speed inside Biosphere without breeding in the lab
+    fireEvent.keyDown(window, { key: '2' });
+    expect(screen.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: /← Lab/i }));
+    expect(screen.queryByRole('region', { name: 'Living Biosphere simulation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+  });
 });

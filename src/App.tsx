@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from './data/apiClient';
 import { AuthModal } from './ui/AuthModal';
-import { BreedingLab } from './ui/BreedingLab';
+import { BiosphereView } from './ui/BiosphereView';
+import { BreedingLab, type BiosphereLaunchConfig } from './ui/BreedingLab';
 import './App.css';
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [biosphereLaunch, setBiosphereLaunch] = useState<BiosphereLaunchConfig | null>(null);
   const authVersionRef = useRef(0);
 
   useEffect(() => {
@@ -87,7 +89,20 @@ export function App() {
         </p>
       )}
 
-      <BreedingLab shortcutsDisabled={authOpen} user={user} />
+      <BreedingLab
+        shortcutsDisabled={authOpen || biosphereLaunch !== null}
+        user={user}
+        onEnterBiosphere={setBiosphereLaunch}
+      />
+
+      {biosphereLaunch && (
+        <BiosphereView
+          genome={biosphereLaunch.genome}
+          ecosystem={biosphereLaunch.ecosystem}
+          generation={biosphereLaunch.generation}
+          onBackToLab={() => setBiosphereLaunch(null)}
+        />
+      )}
 
       {authOpen && (
         <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />

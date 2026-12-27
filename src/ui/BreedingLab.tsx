@@ -36,11 +36,19 @@ import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
 import './BreedingLab.css';
 
+export interface BiosphereLaunchConfig {
+  genome: BiomorphGenome;
+  ecosystem: EcosystemConfig;
+  generation: number;
+}
+
 export interface BreedingLabProps {
   /** Disable global keyboard shortcuts while a modal dialog (e.g. AuthModal) is open. */
   shortcutsDisabled?: boolean;
   /** Currently signed-in account, or null when playing as guest. */
   user?: AuthUser | null;
+  /** Launches the active champion into the real-time Living Biosphere view. */
+  onEnterBiosphere?: (launch: BiosphereLaunchConfig) => void;
 }
 
 interface OffspringSlot {
@@ -241,7 +249,11 @@ function DiffChips({ changes }: DiffChipsProps) {
   );
 }
 
-export function BreedingLab({ shortcutsDisabled = false, user = null }: BreedingLabProps) {
+export function BreedingLab({
+  shortcutsDisabled = false,
+  user = null,
+  onEnterBiosphere,
+}: BreedingLabProps) {
   const [state, setState] = useState<LabState>(createInitialLabState);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -629,12 +641,29 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
         setIntensity('moderate');
       } else if (key === 'e') {
         setIntensity('radical');
+      } else if (key === 'b' && onEnterBiosphere) {
+        event.preventDefault();
+        onEnterBiosphere({
+          genome: state.parent,
+          ecosystem: state.ecosystem,
+          generation: state.generation,
+        });
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [shortcutsDisabled, selectOffspring, randomizeBiome, handleNewGenesis, setIntensity]);
+  }, [
+    shortcutsDisabled,
+    selectOffspring,
+    randomizeBiome,
+    handleNewGenesis,
+    setIntensity,
+    onEnterBiosphere,
+    state.parent,
+    state.ecosystem,
+    state.generation,
+  ]);
 
   const duelEntries = [
     {
@@ -785,6 +814,21 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
               <button type="button" className="btn btn-ghost" onClick={handleExportPng}>
                 Export PNG
               </button>
+              {onEnterBiosphere && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    onEnterBiosphere({
+                      genome: state.parent,
+                      ecosystem: state.ecosystem,
+                      generation: state.generation,
+                    })
+                  }
+                >
+                  Enter Biosphere <kbd className="key-hint is-on-primary">B</kbd>
+                </button>
+              )}
             </div>
           </div>
 

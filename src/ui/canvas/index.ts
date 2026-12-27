@@ -20,3 +20,10 @@ export {
   type ExportBiomorphPngOptions,
   type RenderBiomorphOptions,
 } from './biomorphRenderer';
+
+export {
+  computeArenaTransform,
+  drawBiosphereFrame,
+  screenToWorld,
+  type ArenaTransform,
+} from './biosphereRenderer';

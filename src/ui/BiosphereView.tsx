@@ -1,0 +1,452 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  APEX_FITNESS_THRESHOLD,
+  APEX_SURVIVAL_SECONDS,
+  createBiosphere,
+  formatEcosystemTitle,
+  setBiosphereTarget,
+  stepBiosphere,
+  type BiomorphGenome,
+  type BiosphereEvent,
+  type BiosphereState,
+  type EcosystemConfig,
+  type ExtinctionDebrief,
+} from '../domain';
+import { drawBiosphereFrame, screenToWorld } from './canvas';
+import './BiosphereView.css';
+
+export type SimulationSpeed = 1 | 2 | 3;
+
+export interface BiosphereViewProps {
+  genome: BiomorphGenome;
+  ecosystem: EcosystemConfig;
+  generation: number;
+  initialSeed?: number;
+  onBackToLab: () => void;
+}
+
+interface HudSnapshot {
+  status: BiosphereState['status'];
+  time: number;
+  health: number;
+  maxHealth: number;
+  energy: number;
+  maxEnergy: number;
+  fitness: number;
+  preyEaten: number;
+  predatorsRepelled: number;
+  rivalsDefeated: number;
+  apexTimerSeconds: number;
+  apexCrowned: boolean;
+  events: BiosphereEvent[];
+  debrief: ExtinctionDebrief | null;
+}
+
+const FIXED_DT = 1 / 60;
+const HUD_SYNC_INTERVAL_MS = 90;
+const SPEED_OPTIONS: readonly SimulationSpeed[] = [1, 2, 3];
+
+function toHudSnapshot(state: BiosphereState): HudSnapshot {
+  return {
+    status: state.status,
+    time: state.time,
+    health: state.player.stats.health,
+    maxHealth: state.player.stats.maxHealth,
+    energy: state.player.stats.energy,
+    maxEnergy: state.player.stats.maxEnergy,
+    fitness: state.player.stats.fitness,
+    preyEaten: state.counters.preyEaten,
+    predatorsRepelled: state.counters.predatorsRepelled,
+    rivalsDefeated: state.counters.rivalsDefeated,
+    apexTimerSeconds: state.counters.apexTimerSeconds,
+    apexCrowned: state.counters.apexCrowned,
+    events: state.events.slice(-4).reverse(),
+    debrief: state.debrief,
+  };
+}
+
+function barTone(ratio: number): string {
+  if (ratio <= 0.28) return 'is-low';
+  if (ratio <= 0.55) return 'is-mid';
+  return 'is-high';
+}
+
+export function BiosphereView({
+  genome,
+  ecosystem,
+  generation,
+  initialSeed = 20261227,
+  onBackToLab,
+}: BiosphereViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const seedRef = useRef<number>(initialSeed);
+  const simRef = useRef<BiosphereState>(
+    createBiosphere({ genome, ecosystem, seed: initialSeed }),
+  );
+  const pausedRef = useRef(false);
+  const speedRef = useRef<SimulationSpeed>(1);
+  const draggingRef = useRef(false);
+
+  const [paused, setPaused] = useState(false);
+  const [speed, setSpeed] = useState<SimulationSpeed>(1);
+  const [hud, setHud] = useState<HudSnapshot>(() => toHudSnapshot(simRef.current));
+
+  const renderCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = canvas.width / dpr;
+    const height = canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawBiosphereFrame(ctx, width, height, simRef.current);
+  }, []);
+
+  const syncCanvasSize = useCallback(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const rect = container.getBoundingClientRect();
+    const width = Math.max(320, Math.round(rect.width || window.innerWidth || 1200));
+    const height = Math.max(240, Math.round(rect.height || window.innerHeight || 700));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    renderCanvas();
+  }, [renderCanvas]);
+
+  const handleRestart = useCallback(() => {
+    seedRef.current = (seedRef.current + 9973) >>> 0;
+    simRef.current = createBiosphere({ genome, ecosystem, seed: seedRef.current });
+    pausedRef.current = false;
+    setPaused(false);
+    setHud(toHudSnapshot(simRef.current));
+    renderCanvas();
+  }, [genome, ecosystem, renderCanvas]);
+
+  const togglePause = useCallback(() => {
+    setPaused((prev) => {
+      const next = !prev;
+      pausedRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const changeSpeed = useCallback((nextSpeed: SimulationSpeed) => {
+    speedRef.current = nextSpeed;
+    setSpeed(nextSpeed);
+  }, []);
+
+  // Re-initialize only when specimen/biome props change.
+  useEffect(() => {
+    seedRef.current = initialSeed;
+    simRef.current = createBiosphere({ genome, ecosystem, seed: initialSeed });
+    pausedRef.current = false;
+    setPaused(false);
+    setHud(toHudSnapshot(simRef.current));
+    renderCanvas();
+  }, [genome, ecosystem, initialSeed, renderCanvas]);
+
+  // Responsive canvas sizing via ResizeObserver + fallback window resize.
+  useEffect(() => {
+    syncCanvasSize();
+    const container = containerRef.current;
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      const observer = new ResizeObserver(syncCanvasSize);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', syncCanvasSize);
+    return () => window.removeEventListener('resize', syncCanvasSize);
+  }, [syncCanvasSize]);
+
+  // Main fixed-timestep simulation + Canvas 2D render loop.
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+    let accumulator = 0;
+    let lastHudSync = lastTs;
+    let lastStatus = simRef.current.status;
+
+    const tick = (now: number) => {
+      const frameDt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (!pausedRef.current) {
+        accumulator += frameDt * speedRef.current;
+        let steps = 0;
+        while (accumulator >= FIXED_DT && steps < 12) {
+          simRef.current = stepBiosphere(simRef.current, FIXED_DT);
+          accumulator -= FIXED_DT;
+          steps += 1;
+        }
+        if (steps >= 12) accumulator = 0;
+      }
+
+      renderCanvas();
+
+      const statusChanged = simRef.current.status !== lastStatus;
+      if (statusChanged || now - lastHudSync >= HUD_SYNC_INTERVAL_MS) {
+        lastStatus = simRef.current.status;
+        lastHudSync = now;
+        setHud(toHudSnapshot(simRef.current));
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [renderCanvas]);
+
+  // Keyboard shortcuts: Space (pause/resume), 1/2/3 (speed), Escape (back to lab).
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onBackToLab();
+      } else if (event.key === ' ' && simRef.current.status !== 'extinct') {
+        event.preventDefault();
+        togglePause();
+      } else if (event.key === '1') {
+        changeSpeed(1);
+      } else if (event.key === '2') {
+        changeSpeed(2);
+      } else if (event.key === '3') {
+        changeSpeed(3);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onBackToLab, togglePause, changeSpeed]);
+
+  const applySteeringPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas || simRef.current.status === 'extinct') return;
+      const rect = canvas.getBoundingClientRect();
+      const target = screenToWorld(clientX, clientY, rect, simRef.current.bounds);
+      simRef.current = setBiosphereTarget(simRef.current, target);
+      renderCanvas();
+    },
+    [renderCanvas],
+  );
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    draggingRef.current = true;
+    applySteeringPointer(event.clientX, event.clientY);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!draggingRef.current) return;
+    applySteeringPointer(event.clientX, event.clientY);
+  };
+
+  const handlePointerUp = () => {
+    draggingRef.current = false;
+  };
+
+  const energyPct = Math.round((hud.energy / Math.max(1, hud.maxEnergy)) * 100);
+  const healthPct = Math.round((hud.health / Math.max(1, hud.maxHealth)) * 100);
+  const showApexProgress =
+    hud.fitness >= APEX_FITNESS_THRESHOLD && !hud.apexCrowned && hud.status === 'running';
+
+  return (
+    <div
+      ref={containerRef}
+      className="biosphere-screen"
+      role="region"
+      aria-label="Living Biosphere simulation"
+    >
+      <canvas
+        ref={canvasRef}
+        className="biosphere-canvas"
+        aria-label="Interactive biosphere arena — click or tap to steer"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={handlePointerUp}
+      />
+
+      {/* Top Floating HUD */}
+      <header className="bio-hud-top">
+        <div className="bio-hud-left">
+          <button
+            type="button"
+            className="btn btn-ghost bio-back-btn"
+            onClick={onBackToLab}
+          >
+            ← Lab
+          </button>
+          <div className="bio-title-block">
+            <span className="bio-eyebrow">
+              Living Biosphere · Gen {generation} · {hud.fitness} fit
+              {hud.apexCrowned && <strong className="bio-apex-pill">Apex</strong>}
+            </span>
+            <h2 className="bio-biome-title">{formatEcosystemTitle(ecosystem)}</h2>
+          </div>
+        </div>
+
+        <div className="bio-controls">
+          <div className="bio-speed-group" role="group" aria-label="Simulation speed">
+            {SPEED_OPTIONS.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                aria-pressed={speed === opt}
+                className={`bio-speed-btn ${speed === opt ? 'is-active' : ''}`}
+                onClick={() => changeSpeed(opt)}
+              >
+                {opt}×
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-ghost bio-ctrl-btn"
+            aria-pressed={paused}
+            onClick={togglePause}
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+
+          <button type="button" className="btn btn-ghost bio-ctrl-btn" onClick={handleRestart}>
+            Restart
+          </button>
+        </div>
+      </header>
+
+      {/* Bottom Floating HUD */}
+      <footer className="bio-hud-bottom">
+        <div className="bio-vitals-panel">
+          <div className="bio-meter">
+            <div className="bio-meter-head">
+              <span>Health</span>
+              <span>{healthPct}%</span>
+            </div>
+            <div className="bio-meter-track" role="progressbar" aria-label="Health" aria-valuenow={healthPct} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className={`bio-meter-fill is-health ${barTone(healthPct / 100)}`}
+                style={{ width: `${healthPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="bio-meter">
+            <div className="bio-meter-head">
+              <span>Energy</span>
+              <span>{energyPct}%</span>
+            </div>
+            <div className="bio-meter-track" role="progressbar" aria-label="Energy" aria-valuenow={energyPct} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className={`bio-meter-fill is-energy ${barTone(energyPct / 100)}`}
+                style={{ width: `${energyPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="bio-stats-row">
+            <span>{hud.time.toFixed(1)}s</span>
+            <span>Prey {hud.preyEaten}</span>
+            <span>Repelled {hud.predatorsRepelled}</span>
+            <span>Rivals {hud.rivalsDefeated}</span>
+          </div>
+
+          {showApexProgress && (
+            <div className="bio-apex-progress">
+              Apex Dominance {hud.apexTimerSeconds.toFixed(1)}s / {APEX_SURVIVAL_SECONDS}s
+            </div>
+          )}
+        </div>
+
+        <div className="bio-ticker" aria-label="Biosphere event log" aria-live="polite">
+          {hud.events.length === 0 ? (
+            <p className="bio-hint">Click or tap anywhere to steer · Leave idle for autonomous survival</p>
+          ) : (
+            hud.events.map((evt) => (
+              <p key={evt.id} className={`bio-event is-${evt.severity}`}>
+                {evt.message}
+              </p>
+            ))
+          )}
+        </div>
+      </footer>
+
+      {/* Extinction Debrief Modal */}
+      {hud.status === 'extinct' && hud.debrief && (
+        <div className="bio-modal-backdrop" role="presentation">
+          <div
+            className="bio-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="extinction-debrief-title"
+          >
+            <span className="bio-debrief-eyebrow">Lineage Ended</span>
+            <h3 id="extinction-debrief-title" className="bio-debrief-title">
+              {hud.debrief.headline}
+            </h3>
+            <p className="bio-debrief-summary">{hud.debrief.summary}</p>
+
+            <div className="bio-debrief-grid">
+              <div className="bio-debrief-stat">
+                <span className="bio-debrief-label">Survived</span>
+                <strong>{hud.debrief.survivedSeconds.toFixed(1)}s</strong>
+              </div>
+              <div className="bio-debrief-stat">
+                <span className="bio-debrief-label">Peak Fit</span>
+                <strong>{hud.debrief.peakFitness}</strong>
+              </div>
+              <div className="bio-debrief-stat">
+                <span className="bio-debrief-label">Prey</span>
+                <strong>{hud.debrief.preyEaten}</strong>
+              </div>
+              <div className="bio-debrief-stat">
+                <span className="bio-debrief-label">Repelled</span>
+                <strong>{hud.debrief.predatorsRepelled}</strong>
+              </div>
+            </div>
+
+            {(hud.debrief.dominantPros.length > 0 || hud.debrief.dominantCons.length > 0) && (
+              <div className="bio-debrief-traits">
+                {hud.debrief.dominantPros.map((label) => (
+                  <span key={`pro-${label}`} className="factor-chip is-pro">
+                    + {label}
+                  </span>
+                ))}
+                {hud.debrief.dominantCons.map((label) => (
+                  <span key={`con-${label}`} className="factor-chip is-con">
+                    − {label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <p className="bio-debrief-tip">
+              <strong>Field Note:</strong> {hud.debrief.adaptiveTip}
+            </p>
+
+            <div className="bio-debrief-actions">
+              <button type="button" className="btn btn-primary" onClick={handleRestart}>
+                Try Again
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={onBackToLab}>
+                Return to Breeding Lab
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
