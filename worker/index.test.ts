@@ -252,11 +252,11 @@ describe('worker HTTP routes', () => {
     expect(missing.status).toBe(404);
   });
 
-  it('rejects cross-origin mutating requests with 403', async () => {
+  it('rejects cross-origin mutating requests with 403 and allows same-origin', async () => {
     const { db } = createMockD1();
     const env = createEnv(db);
 
-    const res = await app.request(
+    const crossOrigin = await app.request(
       'https://biomorphs.arunsr.in/api/auth/logout',
       {
         method: 'POST',
@@ -264,7 +264,17 @@ describe('worker HTTP routes', () => {
       },
       env,
     );
-    expect(res.status).toBe(403);
+    expect(crossOrigin.status).toBe(403);
+
+    const sameOrigin = await app.request(
+      'http://localhost:5173/api/auth/logout',
+      {
+        method: 'POST',
+        headers: { Origin: 'http://localhost:5173' },
+      },
+      env,
+    );
+    expect(sameOrigin.status).toBe(200);
   });
 
   it('returns 400 for malformed JSON payloads and wrong field types', async () => {
