@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, type AuthUser, type HealthResponse } from './data/apiClient';
 import { AuthModal } from './ui/AuthModal';
+import { RendererPreview } from './ui/RendererPreview';
 import './App.css';
 
 const MODULES = [
@@ -143,6 +144,8 @@ export function App() {
           </span>
         </div>
       </section>
+
+      <RendererPreview />
 
       <section className="pillar-grid" aria-label="Upcoming modules">
         {MODULES.map((mod) => (
