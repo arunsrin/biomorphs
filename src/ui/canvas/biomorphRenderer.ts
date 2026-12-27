@@ -41,7 +41,8 @@ export interface ExportBiomorphPngOptions extends Omit<RenderBiomorphOptions, 'b
 }
 
 function hsl(h: number, s: number, l: number, a = 1): string {
-  const hue = ((h % 360) + 360) % 360;
+  const safeH = Number.isFinite(h) ? h : 0;
+  const hue = ((safeH % 360) + 360) % 360;
   return a >= 1
     ? `hsl(${hue.toFixed(1)}, ${s}%, ${l}%)`
     : `hsla(${hue.toFixed(1)}, ${s}%, ${l}%, ${a.toFixed(3)})`;
@@ -680,12 +681,18 @@ export function drawBiomorph(
   drawBackground(ctx, width, height, options.background ?? 'transparent', genome.glowHue);
 
   const scale =
-    options.scaleOverride !== undefined && Number.isFinite(options.scaleOverride)
+    options.scaleOverride !== undefined &&
+    Number.isFinite(options.scaleOverride) &&
+    options.scaleOverride > 0
       ? options.scaleOverride
       : computeFitScale(layout.bounds, width, height, options.paddingRatio ?? 0.14);
 
   ctx.translate(width / 2, height / 2);
-  if (options.facingAngle) {
+  if (
+    options.facingAngle !== undefined &&
+    Number.isFinite(options.facingAngle) &&
+    options.facingAngle !== 0
+  ) {
     ctx.rotate(options.facingAngle);
   }
   ctx.scale(scale, scale);
@@ -727,7 +734,8 @@ function renderSpecimenExportCanvas(
   genome: BiomorphGenome,
   options: ExportBiomorphPngOptions = {},
 ): HTMLCanvasElement {
-  const size = Math.max(64, Math.min(4096, Math.round(options.size ?? 1024)));
+  const rawSize = options.size !== undefined && Number.isFinite(options.size) ? options.size : 1024;
+  const size = Math.max(64, Math.min(4096, Math.round(rawSize)));
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;

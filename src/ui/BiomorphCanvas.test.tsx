@@ -69,13 +69,16 @@ describe('BiomorphCanvas', () => {
     expect(rafCallbacks).toHaveLength(0);
   });
 
-  it('starts and cleans up requestAnimationFrame when animated', () => {
+  it('draws synchronously, starts requestAnimationFrame, and cleans up when animated', () => {
+    const stub = createStubContext();
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => stub) as unknown as typeof origGetContext;
     const genome = createGenesisGenome(createSeededRng(11));
     const { unmount } = render(
       <BiomorphCanvas genome={genome} width={200} height={200} animated label="Animated specimen" />,
     );
 
     expect(screen.getByRole('img', { name: 'Animated specimen' })).toBeInTheDocument();
+    expect(stub.clearRect).toHaveBeenCalledTimes(1);
     expect(rafCallbacks).toHaveLength(1);
 
     unmount();

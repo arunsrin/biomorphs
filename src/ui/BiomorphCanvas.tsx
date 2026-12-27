@@ -87,6 +87,7 @@ export function BiomorphCanvas({
 
     let rafId = 0;
     const startMs = performance.now();
+    renderFrame(time, true);
     const tick = (nowMs: number) => {
       renderFrame(time + (nowMs - startMs) / 1000, true);
       rafId = window.requestAnimationFrame(tick);

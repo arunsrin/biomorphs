@@ -220,4 +220,35 @@ describe('biomorphRenderer', () => {
     expect(capturedHeight).toBe(512);
     expect(rec.saveDepth()).toBe(0);
   });
+
+  it('ignores non-positive scaleOverride and non-finite facingAngle', () => {
+    const rec = createRecordingContext();
+    drawBiomorph(rec.ctx, baseGenome(), 240, 240, {
+      scaleOverride: -2,
+      facingAngle: Number.POSITIVE_INFINITY,
+    });
+    const scaleCall = rec.calls.find((c) => c.method === 'scale');
+    expect(scaleCall).toBeDefined();
+    expect((scaleCall?.args[0] as number)).toBeGreaterThan(0);
+    const rotateCalls = rec.calls.filter((c) => c.method === 'rotate');
+    expect(rotateCalls.every((c) => Number.isFinite(c.args[0]))).toBe(true);
+    expect(rec.saveDepth()).toBe(0);
+  });
+
+  it('rejects exportBiomorphPngBlob when toBlob returns null', async () => {
+    const rec = createRecordingContext();
+    const origCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = origCreate(tagName);
+      if (tagName === 'canvas') {
+        Object.defineProperty(el, 'getContext', { value: () => rec.ctx });
+        Object.defineProperty(el, 'toBlob', { value: (cb: BlobCallback) => cb(null) });
+      }
+      return el;
+    });
+
+    await expect(exportBiomorphPngBlob(baseGenome(), { size: Number.NaN })).rejects.toThrow(
+      /PNG blob/,
+    );
+  });
 });

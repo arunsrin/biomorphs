@@ -157,7 +157,7 @@ export function computeBiomorphLayout(
   };
 
   for (const seg of scaledSegments) {
-    const spinePad = genome.serrations ? 5 : 0;
+    const spinePad = genome.serrations ? Math.max(4, seg.rx * 0.34) + 1 : 0;
     expandBounds(bounds, seg.cx, seg.cy, seg.rx + spinePad, seg.ry + 2);
   }
 
@@ -230,11 +230,11 @@ export function computeBiomorphLayout(
         pair.tipType === 'wing'
           ? Math.max(18, length2 * 0.85)
           : pair.tipType === 'glow-orb'
-            ? 10 + genome.glowIntensity * 6
+            ? Math.max(4.2, thickness * 1.15) * (1.8 + genome.glowIntensity * 0.6)
             : pair.tipType === 'claw'
-              ? 10
+              ? Math.max(6, thickness * 1.9)
               : pair.tipType === 'pad'
-                ? 8
+                ? Math.max(3.8, thickness * 1.05) * 1.5
                 : 4;
       expandBounds(bounds, attach.x, attach.y, thickness);
       expandBounds(bounds, joint.x, joint.y, thickness);
@@ -335,11 +335,11 @@ export function computeBiomorphLayout(
   }
 
   // Fallback safeguard for degenerate bounds
-  if (!Number.isFinite(bounds.minX) || bounds.maxX <= bounds.minX) {
+  if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX) || bounds.maxX <= bounds.minX) {
     bounds.minX = -40;
     bounds.maxX = 40;
   }
-  if (!Number.isFinite(bounds.minY) || bounds.maxY <= bounds.minY) {
+  if (!Number.isFinite(bounds.minY) || !Number.isFinite(bounds.maxY) || bounds.maxY <= bounds.minY) {
     bounds.minY = -40;
     bounds.maxY = 40;
   }
@@ -369,7 +369,8 @@ export function computeFitScale(
   canvasHeight: number,
   paddingRatio = 0.14,
 ): number {
-  const safePad = Math.max(0, Math.min(0.4, paddingRatio));
+  const safePadInput = Number.isFinite(paddingRatio) ? paddingRatio : 0.14;
+  const safePad = Math.max(0, Math.min(0.4, safePadInput));
   const availW = Math.max(1, canvasWidth * (1 - safePad * 2));
   const availH = Math.max(1, canvasHeight * (1 - safePad * 2));
   const scaleX = availW / Math.max(1, bounds.width);

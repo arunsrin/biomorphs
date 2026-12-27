@@ -120,5 +120,34 @@ describe('biomorphLayout', () => {
     expect(posterScale).toBeGreaterThan(thumbScale);
     expect(layout.bounds.width * posterScale).toBeLessThanOrEqual(1024 * 0.74 + 0.01);
     expect(layout.bounds.height * posterScale).toBeLessThanOrEqual(1024 * 0.74 + 0.01);
+
+    const nanPadScale = computeFitScale(layout.bounds, 200, 200, Number.NaN);
+    expect(Number.isFinite(nanPadScale)).toBe(true);
+    expect(nanPadScale).toBeGreaterThan(0);
+  });
+
+  it('expands bounds to cover dorsal serrations and glow-orb halos, and supports 0/1/4 antennae', () => {
+    const base = createGenesisGenome(createSeededRng(33));
+    const serrated = computeBiomorphLayout({ ...base, serrations: true }, { animated: false });
+    const maxSeg = serrated.segments.reduce((acc, s) => (s.rx > acc.rx ? s : acc));
+    const expectedSpinePad = Math.max(4, maxSeg.rx * 0.34) + 1;
+    expect(serrated.bounds.maxX).toBeGreaterThanOrEqual(maxSeg.cx + maxSeg.rx + expectedSpinePad - 0.01);
+
+    const orbed = computeBiomorphLayout(
+      {
+        ...base,
+        glowIntensity: 1,
+        limbPairs: base.limbPairs.map((l) => ({ ...l, thickness: 12, tipType: 'glow-orb' })),
+      },
+      { animated: false },
+    );
+    const orbLimb = orbed.limbs[0];
+    const orbR = Math.max(4.2, orbLimb.thickness * 1.15);
+    expect(orbed.bounds.maxX).toBeGreaterThanOrEqual(orbLimb.tip.x + orbR * 1.5 - 0.01);
+
+    for (const antennaCount of [0, 1, 4]) {
+      const antLayout = computeBiomorphLayout({ ...base, antennaCount }, { animated: false });
+      expect(antLayout.antennae).toHaveLength(antennaCount);
+    }
   });
 });
