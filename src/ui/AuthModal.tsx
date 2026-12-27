@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClient, type AuthUser } from '../data/apiClient';
 import './AuthModal.css';
 
@@ -16,9 +16,27 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
   const [password, setPassword] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [issuedCode, setIssuedCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const dismiss = useCallback(() => {
+    if (issuedCode && pendingUser) {
+      onAuthenticated(pendingUser);
+    }
+    onClose();
+  }, [issuedCode, pendingUser, onAuthenticated, onClose]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        dismiss();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [dismiss]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -38,6 +56,7 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
         });
         setPendingUser(res.user);
         setIssuedCode(res.recoveryCode ?? null);
+        setCopied(false);
       } else {
         const res = await apiClient.recover({
           username,
@@ -46,6 +65,7 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
         });
         setPendingUser(res.user);
         setIssuedCode(res.recoveryCode ?? null);
+        setCopied(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
@@ -54,21 +74,35 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
     }
   }
 
-  function finishWithRecoveryCode() {
-    if (pendingUser) {
-      onAuthenticated(pendingUser);
+  async function handleCopyRecoveryCode() {
+    if (!issuedCode || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(issuedCode);
+      setCopied(true);
+    } catch {
+      setCopied(false);
     }
-    onClose();
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-title"
+      onClick={(event) => {
+        // Require explicit dismissal while displaying a one-time recovery code.
+        if (!issuedCode && event.target === event.currentTarget) {
+          dismiss();
+        }
+      }}
+    >
       <div className="modal-card">
         <div className="modal-header">
           <h2 id="auth-title">
             {issuedCode ? 'Save your recovery code' : 'Watchmaker Account'}
           </h2>
-          <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close">
+          <button type="button" className="btn btn-ghost" onClick={dismiss} aria-label="Close">
             ✕
           </button>
         </div>
@@ -80,9 +114,14 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
               somewhere safe before continuing.
             </p>
             <div className="recovery-code">{issuedCode}</div>
-            <button type="button" className="btn btn-primary" onClick={finishWithRecoveryCode}>
-              I’ve saved it — continue
-            </button>
+            <div className="recovery-actions">
+              <button type="button" className="btn" onClick={handleCopyRecoveryCode}>
+                {copied ? 'Copied!' : 'Copy code'}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={dismiss}>
+                I’ve saved it — continue
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -134,6 +173,8 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="e.g. darwin_42"
+                  minLength={3}
+                  maxLength={24}
                   required
                 />
               </div>
@@ -146,6 +187,7 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Charles"
+                    maxLength={40}
                   />
                 </div>
               )}
@@ -174,11 +216,16 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   minLength={mode === 'login' ? 1 : 8}
+                  maxLength={128}
                   required
                 />
               </div>
 
-              {error && <p className="auth-error">{error}</p>}
+              {error && (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              )}
 
               <button type="submit" className="btn btn-primary" disabled={submitting}>
                 {submitting

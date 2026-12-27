@@ -65,16 +65,23 @@ describe('worker auth helpers', () => {
   });
 
   it('builds and parses HttpOnly session cookies across http and https', () => {
-    const httpsCookie = buildSessionCookie('tok123', 'https://biomorphs.arunsr.in/api/auth/login');
-    expect(httpsCookie).toContain(`${SESSION_COOKIE_NAME}=tok123`);
+    const validToken = 'a'.repeat(64);
+    const httpsCookie = buildSessionCookie(
+      validToken,
+      'https://biomorphs.arunsr.in/api/auth/login',
+    );
+    expect(httpsCookie).toContain(`${SESSION_COOKIE_NAME}=${validToken}`);
     expect(httpsCookie).toContain('HttpOnly');
     expect(httpsCookie).toContain('SameSite=Lax');
     expect(httpsCookie).toContain('Secure');
 
-    const localCookie = buildSessionCookie('tok123', 'http://localhost:8787/api/auth/login');
+    const localCookie = buildSessionCookie(validToken, 'http://localhost:8787/api/auth/login');
     expect(localCookie).not.toContain('Secure');
 
-    expect(parseSessionCookie(`theme=dark; ${SESSION_COOKIE_NAME}=tok123; foo=bar`)).toBe('tok123');
+    expect(parseSessionCookie(`theme=dark; ${SESSION_COOKIE_NAME}=${validToken}; foo=bar`)).toBe(
+      validToken,
+    );
+    expect(parseSessionCookie(`${SESSION_COOKIE_NAME}=not-a-hex-token`)).toBeNull();
     expect(parseSessionCookie('theme=dark')).toBeNull();
     expect(clearSessionCookie('https://biomorphs.arunsr.in/api/auth/logout')).toContain('Max-Age=0');
   });

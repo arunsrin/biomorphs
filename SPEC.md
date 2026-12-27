@@ -18,7 +18,7 @@
 3. **Entertaining & Tactile Simulation:** Smooth 60fps procedural HTML5 Canvas 2D creature rendering, expressive animations (breathing, limb gait, bioluminescent pulses, predation), synthesized Web Audio chimes, optional device vibration, and interactive biosphere steering.
 4. **Guest-First Play + Seamless Cloud Accounts:**
    - **Publicly accessible** with zero signup wall — guests start playing immediately with browser-local state.
-   - **Local accounts** (username + password + one-time recovery code, stored securely in D1) unlock cross-browser persistence, cloud Cryo-Vault, PNG snapshot hosting in R2, and public read-only share links (`/s/<id>`).
+   - **Local accounts** (username + password + one-time recovery code, stored securely in D1) unlock cross-browser persistence, cloud Cryo-Vault, PNG snapshot hosting in R2, and public read-only share links (`/s/<slug>`).
    - Auth schema uses an `auth_identities` table so Google OAuth or Passkeys can be added later without schema rewrites.
 5. **Habit-Forming Return Loop (Non-Predatory):**
    - **Daily Biome Shift:** Deterministic daily seeded biome + environmental constraint + adaptation goal.

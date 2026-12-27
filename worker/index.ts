@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -9,6 +9,7 @@ import {
   normalizeRecoveryCode,
   normalizeUsername,
   parseSessionCookie,
+  PBKDF2_ITERATIONS,
   SESSION_TTL_MS,
   sha256Hex,
   validateDisplayName,
@@ -18,6 +19,11 @@ import {
 import type { AuthUser, Env, HealthResponse } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+// Fixed dummy credentials for timing parity when a username does not exist.
+const DUMMY_SALT_HEX = '00112233445566778899aabbccddeeff';
+const DUMMY_HASH_HEX = '0'.repeat(64);
 
 interface UserRow {
   id: string;
@@ -40,6 +46,43 @@ function toAuthUser(row: UserRow): AuthUser {
     displayName: row.display_name,
     createdAt: row.created_at,
   };
+}
+
+async function readJsonObject(
+  c: Context<{ Bindings: Env }>,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = await c.req.json();
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function readStringField(obj: Record<string, unknown>, key: string): string | null {
+  const value = obj[key];
+  return typeof value === 'string' ? value : null;
+}
+
+function readOptionalStringField(
+  obj: Record<string, unknown>,
+  key: string,
+): { ok: true; value: string | undefined } | { ok: false } {
+  const value = obj[key];
+  if (value === undefined || value === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false };
+  }
+  return { ok: true, value };
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
 async function getAuthenticatedUser(
@@ -81,6 +124,32 @@ async function createSession(db: D1Database, userId: string): Promise<string> {
   return token;
 }
 
+app.onError((err, c) => {
+  console.error('Unhandled worker error:', err);
+  if (c.req.path.startsWith('/api/')) {
+    return c.json({ error: 'Internal server error.' }, 500);
+  }
+  return c.text('Internal server error.', 500);
+});
+
+// Defense-in-depth CSRF check for state-changing API requests.
+app.use('/api/*', async (c, next) => {
+  if (MUTATING_METHODS.has(c.req.method)) {
+    const fetchSite = c.req.header('sec-fetch-site');
+    if (fetchSite === 'cross-site') {
+      return c.json({ error: 'Cross-origin request denied.' }, 403);
+    }
+    const origin = c.req.header('origin');
+    if (origin) {
+      const requestOrigin = new URL(c.req.url).origin;
+      if (origin !== requestOrigin) {
+        return c.json({ error: 'Cross-origin request denied.' }, 403);
+      }
+    }
+  }
+  await next();
+});
+
 app.get('/api/health', async (c) => {
   let dbStatus: HealthResponse['db'] = 'error';
   try {
@@ -108,14 +177,19 @@ app.get('/api/auth/me', async (c) => {
 });
 
 app.post('/api/auth/register', async (c) => {
-  let payload: { username?: string; password?: string; displayName?: string };
-  try {
-    payload = await c.req.json();
-  } catch {
+  const payload = await readJsonObject(c);
+  if (!payload) {
     return c.json({ error: 'Invalid JSON request body.' }, 400);
   }
 
-  const username = normalizeUsername(payload.username ?? '');
+  const rawUsername = readStringField(payload, 'username');
+  const rawPassword = readStringField(payload, 'password');
+  const displayField = readOptionalStringField(payload, 'displayName');
+  if (rawUsername === null || rawPassword === null || !displayField.ok) {
+    return c.json({ error: 'Username, password, and display name must be strings.' }, 400);
+  }
+
+  const username = normalizeUsername(rawUsername);
   if (!isValidUsername(username)) {
     return c.json(
       { error: 'Username must be 3–24 characters using letters, numbers, _ or -.' },
@@ -123,12 +197,12 @@ app.post('/api/auth/register', async (c) => {
     );
   }
 
-  const passwordError = validatePassword(payload.password ?? '');
+  const passwordError = validatePassword(rawPassword);
   if (passwordError) {
     return c.json({ error: passwordError }, 400);
   }
 
-  const displayName = validateDisplayName(payload.displayName, username);
+  const displayName = validateDisplayName(displayField.value, username);
   const existing = await c.env.biomorphs_db
     .prepare('SELECT id FROM users WHERE username = ?')
     .bind(username)
@@ -144,35 +218,42 @@ app.post('/api/auth/register', async (c) => {
   const recoveryId = crypto.randomUUID();
   const recoveryCode = generateRecoveryCode();
   const recoveryHash = await sha256Hex(normalizeRecoveryCode(recoveryCode));
-  const { hash, salt, iterations } = await hashPassword(payload.password!);
+  const { hash, salt, iterations } = await hashPassword(rawPassword);
 
-  await c.env.biomorphs_db.batch([
-    c.env.biomorphs_db
-      .prepare(
-        `INSERT INTO users (id, username, display_name, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .bind(userId, username, displayName, now, now),
-    c.env.biomorphs_db
-      .prepare(
-        `INSERT INTO auth_identities
-         (id, user_id, provider, provider_subject, password_hash, password_salt, password_iterations, created_at)
-         VALUES (?, ?, 'local', ?, ?, ?, ?, ?)`,
-      )
-      .bind(identityId, userId, username, hash, salt, iterations, now),
-    c.env.biomorphs_db
-      .prepare(
-        `INSERT INTO recovery_codes (id, user_id, code_hash, used_at, created_at)
-         VALUES (?, ?, ?, NULL, ?)`,
-      )
-      .bind(recoveryId, userId, recoveryHash, now),
-    c.env.biomorphs_db
-      .prepare(
-        `INSERT INTO user_settings (user_id, settings_json, updated_at)
-         VALUES (?, '{}', ?)`,
-      )
-      .bind(userId, now),
-  ]);
+  try {
+    await c.env.biomorphs_db.batch([
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO users (id, username, display_name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(userId, username, displayName, now, now),
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO auth_identities
+           (id, user_id, provider, provider_subject, password_hash, password_salt, password_iterations, created_at)
+           VALUES (?, ?, 'local', ?, ?, ?, ?, ?)`,
+        )
+        .bind(identityId, userId, username, hash, salt, iterations, now),
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO recovery_codes (id, user_id, code_hash, used_at, created_at)
+           VALUES (?, ?, ?, NULL, ?)`,
+        )
+        .bind(recoveryId, userId, recoveryHash, now),
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO user_settings (user_id, settings_json, updated_at)
+           VALUES (?, '{}', ?)`,
+        )
+        .bind(userId, now),
+    ]);
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return c.json({ error: 'That username is already taken.' }, 409);
+    }
+    throw err;
+  }
 
   const token = await createSession(c.env.biomorphs_db, userId);
   c.header('Set-Cookie', buildSessionCookie(token, c.req.url));
@@ -187,15 +268,18 @@ app.post('/api/auth/register', async (c) => {
 });
 
 app.post('/api/auth/login', async (c) => {
-  let payload: { username?: string; password?: string };
-  try {
-    payload = await c.req.json();
-  } catch {
+  const payload = await readJsonObject(c);
+  if (!payload) {
     return c.json({ error: 'Invalid JSON request body.' }, 400);
   }
 
-  const username = normalizeUsername(payload.username ?? '');
-  const password = payload.password ?? '';
+  const rawUsername = readStringField(payload, 'username');
+  const password = readStringField(payload, 'password');
+  if (rawUsername === null || password === null) {
+    return c.json({ error: 'Username and password must be strings.' }, 400);
+  }
+
+  const username = normalizeUsername(rawUsername);
   if (!username || !password) {
     return c.json({ error: 'Username and password are required.' }, 400);
   }
@@ -212,6 +296,8 @@ app.post('/api/auth/login', async (c) => {
     .first<LoginRow>();
 
   if (!row || !row.password_hash || !row.password_salt || !row.password_iterations) {
+    // Perform dummy PBKDF2 work to reduce username-enumeration timing differences.
+    await verifyPassword(password, DUMMY_HASH_HEX, DUMMY_SALT_HEX, PBKDF2_ITERATIONS);
     return c.json({ error: 'Invalid username or password.' }, 401);
   }
 
@@ -246,16 +332,21 @@ app.post('/api/auth/logout', async (c) => {
 });
 
 app.post('/api/auth/recover', async (c) => {
-  let payload: { username?: string; recoveryCode?: string; newPassword?: string };
-  try {
-    payload = await c.req.json();
-  } catch {
+  const payload = await readJsonObject(c);
+  if (!payload) {
     return c.json({ error: 'Invalid JSON request body.' }, 400);
   }
 
-  const username = normalizeUsername(payload.username ?? '');
-  const recoveryCode = normalizeRecoveryCode(payload.recoveryCode ?? '');
-  const passwordError = validatePassword(payload.newPassword ?? '');
+  const rawUsername = readStringField(payload, 'username');
+  const rawCode = readStringField(payload, 'recoveryCode');
+  const newPassword = readStringField(payload, 'newPassword');
+  if (rawUsername === null || rawCode === null || newPassword === null) {
+    return c.json({ error: 'Username, recovery code, and new password must be strings.' }, 400);
+  }
+
+  const username = normalizeUsername(rawUsername);
+  const recoveryCode = normalizeRecoveryCode(rawCode);
+  const passwordError = validatePassword(newPassword);
 
   if (!username || !recoveryCode) {
     return c.json({ error: 'Username and recovery code are required.' }, 400);
@@ -282,32 +373,46 @@ app.post('/api/auth/recover', async (c) => {
   const now = Date.now();
   const nextCode = generateRecoveryCode();
   const nextCodeHash = await sha256Hex(normalizeRecoveryCode(nextCode));
-  const { hash, salt, iterations } = await hashPassword(payload.newPassword!);
+  const { hash, salt, iterations } = await hashPassword(newPassword);
 
-  await c.env.biomorphs_db.batch([
-    c.env.biomorphs_db
-      .prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ?')
-      .bind(now, row.recovery_id),
-    c.env.biomorphs_db
-      .prepare(
-        `UPDATE auth_identities
-         SET password_hash = ?, password_salt = ?, password_iterations = ?
-         WHERE user_id = ? AND provider = 'local'`,
-      )
-      .bind(hash, salt, iterations, row.id),
-    c.env.biomorphs_db
-      .prepare('DELETE FROM sessions WHERE user_id = ?')
-      .bind(row.id),
-    c.env.biomorphs_db
-      .prepare(
-        `INSERT INTO recovery_codes (id, user_id, code_hash, used_at, created_at)
-         VALUES (?, ?, ?, NULL, ?)`,
-      )
-      .bind(crypto.randomUUID(), row.id, nextCodeHash, now),
-    c.env.biomorphs_db
-      .prepare('UPDATE users SET updated_at = ? WHERE id = ?')
-      .bind(now, row.id),
-  ]);
+  // Atomically consume the one-time recovery code before mutating credentials.
+  const consumed = await c.env.biomorphs_db
+    .prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ? AND used_at IS NULL')
+    .bind(now, row.recovery_id)
+    .run();
+
+  if (!consumed.meta.changes) {
+    return c.json({ error: 'Invalid username or recovery code.' }, 401);
+  }
+
+  try {
+    await c.env.biomorphs_db.batch([
+      c.env.biomorphs_db
+        .prepare(
+          `UPDATE auth_identities
+           SET password_hash = ?, password_salt = ?, password_iterations = ?
+           WHERE user_id = ? AND provider = 'local'`,
+        )
+        .bind(hash, salt, iterations, row.id),
+      c.env.biomorphs_db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.id),
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO recovery_codes (id, user_id, code_hash, used_at, created_at)
+           VALUES (?, ?, ?, NULL, ?)`,
+        )
+        .bind(crypto.randomUUID(), row.id, nextCodeHash, now),
+      c.env.biomorphs_db
+        .prepare('UPDATE users SET updated_at = ? WHERE id = ?')
+        .bind(now, row.id),
+    ]);
+  } catch (err) {
+    await c.env.biomorphs_db
+      .prepare('UPDATE recovery_codes SET used_at = NULL WHERE id = ? AND used_at = ?')
+      .bind(row.recovery_id, now)
+      .run()
+      .catch(() => {});
+    throw err;
+  }
 
   const token = await createSession(c.env.biomorphs_db, row.id);
   c.header('Set-Cookie', buildSessionCookie(token, c.req.url));

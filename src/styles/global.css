@@ -66,3 +66,12 @@ button {
 .btn-ghost {
   background: transparent;
 }
+
+.auth-error {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--status-err-soft);
+  color: var(--status-err);
+  font-size: 0.88rem;
+}

@@ -83,15 +83,6 @@
   border-color: var(--accent-primary);
 }
 
-.auth-error {
-  margin: 0;
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--radius-sm);
-  background: var(--status-err-soft);
-  color: var(--status-err);
-  font-size: 0.88rem;
-}
-
 .recovery-box {
   display: flex;
   flex-direction: column;
@@ -108,6 +99,13 @@
   background: var(--bg-canvas);
   border: 1px dashed var(--accent-primary);
   user-select: all;
+}
+
+.recovery-actions {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .modal-note {

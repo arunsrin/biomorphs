@@ -32,7 +32,7 @@ export function validateDisplayName(raw: string | undefined, fallback: string): 
   if (!raw) return fallback;
   const trimmed = raw.trim();
   if (trimmed.length === 0) return fallback;
-  return trimmed.slice(0, 40);
+  return Array.from(trimmed).slice(0, 40).join('');
 }
 
 export function bytesToHex(bytes: Uint8Array): string {
@@ -154,13 +154,15 @@ export function clearSessionCookie(requestUrl: string): string {
   return parts.join('; ');
 }
 
+const SESSION_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
+
 export function parseSessionCookie(cookieHeader: string | undefined): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(';')) {
     const trimmed = part.trim();
     if (trimmed.startsWith(`${SESSION_COOKIE_NAME}=`)) {
       const value = trimmed.slice(SESSION_COOKIE_NAME.length + 1);
-      return value.length > 0 ? value : null;
+      return SESSION_TOKEN_PATTERN.test(value) ? value : null;
     }
   }
   return null;

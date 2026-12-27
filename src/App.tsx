@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiClient, type AuthUser, type HealthResponse } from './data/apiClient';
 import { AuthModal } from './ui/AuthModal';
 import './App.css';
@@ -32,12 +32,15 @@ const MODULES = [
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const authVersionRef = useRef(0);
 
   useEffect(() => {
     let active = true;
+    const initialAuthVersion = authVersionRef.current;
 
     apiClient
       .health()
@@ -51,10 +54,14 @@ export function App() {
     apiClient
       .me()
       .then((res) => {
-        if (active) setUser(res.user);
+        if (active && authVersionRef.current === initialAuthVersion) {
+          setUser(res.user);
+        }
       })
       .catch(() => {
-        if (active) setUser(null);
+        if (active && authVersionRef.current === initialAuthVersion) {
+          setUser(null);
+        }
       });
 
     return () => {
@@ -62,9 +69,21 @@ export function App() {
     };
   }, []);
 
+  function handleAuthenticated(nextUser: AuthUser) {
+    authVersionRef.current += 1;
+    setAuthError(null);
+    setUser(nextUser);
+  }
+
   async function handleLogout() {
-    await apiClient.logout();
-    setUser(null);
+    setAuthError(null);
+    try {
+      await apiClient.logout();
+      authVersionRef.current += 1;
+      setUser(null);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Failed to sign out.');
+    }
   }
 
   return (
@@ -99,6 +118,12 @@ export function App() {
         </div>
       </header>
 
+      {authError && (
+        <p className="auth-error" role="alert">
+          {authError}
+        </p>
+      )}
+
       <section className="hero">
         <h2>Play immediately. Sync your lineages when you want.</h2>
         <p>
@@ -130,7 +155,7 @@ export function App() {
       </section>
 
       {authOpen && (
-        <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={(u) => setUser(u)} />
+        <AuthModal onClose={() => setAuthOpen(false)} onAuthenticated={handleAuthenticated} />
       )}
     </main>
   );

@@ -19,13 +19,16 @@ export interface AuthResponse {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers, ...rest } = init ?? {};
+  const mergedHeaders = new Headers(headers);
+  if (rest.body !== undefined && !mergedHeaders.has('Content-Type')) {
+    mergedHeaders.set('Content-Type', 'application/json');
+  }
+
   const response = await fetch(path, {
     credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-    ...init,
+    ...rest,
+    headers: mergedHeaders,
   });
 
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
