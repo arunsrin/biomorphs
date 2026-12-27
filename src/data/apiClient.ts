@@ -3,6 +3,12 @@ import type {
   LineageNode,
   LineageSyncResponse,
 } from './lineageTypes';
+import type {
+  CreateSpecimenPayload,
+  PublicSpecimen,
+  SpecimenRecord,
+  UpdateSpecimenPayload,
+} from './specimenTypes';
 
 export interface AuthUser {
   id: string;
@@ -75,4 +81,37 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ nodes }),
     }),
+  listSpecimens: () => requestJson<{ specimens: SpecimenRecord[] }>('/api/specimens'),
+  createSpecimen: (payload: CreateSpecimenPayload) =>
+    requestJson<{ specimen: SpecimenRecord }>('/api/specimens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSpecimen: (id: string, payload: UpdateSpecimenPayload) =>
+    requestJson<{ specimen: SpecimenRecord }>(`/api/specimens/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteSpecimen: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/specimens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  uploadSpecimenSnapshot: async (id: string, pngBlob: Blob): Promise<{ specimen: SpecimenRecord }> => {
+    const response = await fetch(`/api/specimens/${encodeURIComponent(id)}/snapshot`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'image/png' },
+      body: pngBlob,
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      specimen?: SpecimenRecord;
+      error?: string;
+    };
+    if (!response.ok || !data.specimen) {
+      throw new Error(data.error || `Snapshot upload failed (${response.status})`);
+    }
+    return { specimen: data.specimen };
+  },
+  getPublicSpecimen: (slug: string) =>
+    requestJson<{ specimen: PublicSpecimen }>(`/api/share/${encodeURIComponent(slug)}`),
 };
