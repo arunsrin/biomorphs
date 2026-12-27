@@ -62,21 +62,18 @@ In **Cloudflare Dashboard → Workers & Pages → biomorphs → Settings → Bui
 
 ## PR Preview Deployments & Staging Isolation
 
-`wrangler.jsonc` enables `preview_urls: true` (serving `https://<branch>-biomorphs.<subdomain>.workers.dev` with automatic `X-Robots-Tag: noindex`) and defines a separate `previews` block.
+`wrangler.jsonc` enables `preview_urls: true` (serving `https://<branch>-biomorphs.<subdomain>.workers.dev` with automatic `X-Robots-Tag: noindex`) and binds PR previews strictly to **isolated staging resources** so preprod data never mixes with production:
 
-- **Important:** `previews` **never inherits** production bindings (`biomorphs-db` or `biomorphs-assets`). Leaving `previews: {}` prevents PR previews from reading or mutating production data, though `/api/*` endpoints will degrade (`503` on `/api/health`).
-- `preview_urls: true` takes effect after the first production `npx wrangler deploy` (or when **Preview** is toggled on under **Workers & Pages → biomorphs → Settings → Domains & Routes → Worker URL**).
+- **Staging D1 Database:** `biomorphs-db-preview` (binding: `biomorphs_db`, ID: `c9509abb-7da4-4663-8998-37b5e17d5bed`)
+- **Staging R2 Bucket:** `biomorphs-assets-preview` (binding: `biomorphs_assets`)
 
-### Optional: Isolated Staging D1 & R2 for Full-Stack PR Previews
-To test auth, Cryo-Vault sync, and `/s/<slug>` links inside PR previews without touching production data, provision dedicated staging resources:
-
+### Applying Migrations to Staging
 ```bash
-npx wrangler d1 create biomorphs-db-preview
-npx wrangler r2 bucket create biomorphs-assets-preview
-npx wrangler d1 migrations apply biomorphs-db-preview --remote
+npm run db:migrate:preview
 ```
+*(Runs `wrangler d1 migrations apply biomorphs-db --remote --preview`, which resolves `preview_database_id` in `wrangler.jsonc`. Run both `npm run db:migrate:preview` and `npm run db:migrate:remote` whenever a new SQL migration is added under `migrations/`.)*
 
-Then wire the returned `database_id` into `previews.d1_databases` and `biomorphs-assets-preview` into `previews.r2_buckets` in `wrangler.jsonc`.
+- `preview_urls: true` takes effect after the first production `npx wrangler deploy` on `main` (or when **Preview** is toggled on under **Workers & Pages → biomorphs → Settings → Domains & Routes → Worker URL**).
 
 ---
 
