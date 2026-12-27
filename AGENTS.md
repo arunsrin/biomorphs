@@ -4,7 +4,7 @@ This repository contains **Biomorphs: The Evolutionary Watchmaker**, a full-stac
 
 - **Remote Repository:** `git@github.com:arunsrin/biomorphs.git` (public)
 - **Live Domain:** `https://biomorphs.arunsr.in`
-- **Todoist Backlog Project:** `Biomorphs 🧬` (ID: `6j9CCPcc97Rh97Hw`)
+- **Backlog:** GitHub Issues on `arunsrin/biomorphs` (numbered `[<phase>.<slice>]`, labeled `phase-<n>`)
 - **Historical Reference (Non-Binding):** `../tools/src/tools/biomorphs` — inspiration only; we are building fresh with cleaner architecture.
 
 ---
@@ -22,20 +22,26 @@ This repository contains **Biomorphs: The Evolutionary Watchmaker**, a full-stac
 
 ---
 
-## 2. Git & Worktree Workflow (Strict)
+## 2. Git, Worktree & Issue-to-Merge Workflow (Strict)
 
-- **Main Branch Discipline:** `main` is the integration branch. Never switch branches (`git checkout` / `git switch`) in the root working directory (`C:\Users\gnuar\code\biomorphs`). The root working tree stays permanently on `main`.
+- **Main Branch Discipline:** `main` is the integration branch. Never switch branches (`git checkout` / `git switch`) or commit/push directly in the root working directory — the root working tree stays permanently on `main`.
 - **Worktrees for Every Feature:** All feature development, bug fixes, experiments, and refactors MUST take place in an isolated git worktree under `.worktrees/<feature-name>` branched off `main`:
-  ```powershell
+  ```bash
   git pull origin main
   git worktree add -b <feature-name> .worktrees/<feature-name> main
   ```
-- **Clean Up After Merge:** Once verified, merged into `main`, and pushed (with user confirmation):
-  ```powershell
-  git worktree remove .worktrees/<feature-name>
-  git branch -d <feature-name>
-  ```
-- **Commit & Push Confirmation:** Never commit or push changes to `origin/main` without running verification checks first and getting explicit user confirmation. Use concise, atomic conventional commits (`feat(genetics): ...`, `feat(api): ...`, `fix(canvas): ...`, `docs(spec): ...`).
+- **Standard Autonomous Delivery Loop (for backlog issues):**
+  1. **Pick the earliest open numbered issue** (`[0.1]`, `[1.2]`, etc.) from GitHub Issues (`gh issue list --state open`), skipping any already covered by an open PR.
+  2. **Implement** the slice inside `.worktrees/<feature-name>` following `SPEC.md`, `docs/DESIGN_DECISIONS.md`, and this guide. Keep commits concise and atomic using conventional commits (`feat(genetics): ...`, `feat(api): ...`, `fix(canvas): ...`, `docs(spec): ...`).
+  3. **Verify locally:** Run every applicable check from §4 inside the feature worktree.
+  4. **Raise a PR:** Push the branch and open a PR targeting `main` (`gh pr create --base main --head <feature-name>`) with `Closes #<issue-number>` in the PR body.
+  5. **Verify CI:** Wait for `Workers Builds: biomorphs` on the PR to pass.
+  6. **Subagent Review:** Invoke an independent review subagent to review the PR diff for correctness, test coverage, edge cases, and adherence to `AGENTS.md` / `SPEC.md`. Address any findings, re-verify, and push updates before merging.
+  7. **Merge & Clean Up:** Once local checks, Cloudflare build, and subagent review all pass, merge the PR into `main` (`gh pr merge <pr-number> --squash --delete-branch`), update local `main` (`git pull origin main`), and clean up the worktree and local branch:
+     ```bash
+     git worktree remove .worktrees/<feature-name>
+     git branch -d <feature-name>
+     ```
 
 ---
 
@@ -78,11 +84,15 @@ Every feature slice is considered incomplete until all applicable checks pass in
 
 ---
 
-## 5. Backlog Management (Todoist)
+## 5. Backlog Management (GitHub Issues)
 
-Backlog items live in Todoist project **`Biomorphs 🧬`** (ID: `6j9CCPcc97Rh97Hw`):
+Backlog items live in **GitHub Issues** on `arunsrin/biomorphs`, numbered in title as `[<phase>.<slice>]` (e.g., `[0.1]`, `[1.2]`, `[2.1]`) and labeled `phase-<n>`:
 
-```powershell
-td task list --project "Biomorphs 🧬" --json
-td task add "<Task title>" --project "Biomorphs 🧬" --section "<Phase>" --description "<Acceptance criteria>"
+```bash
+gh issue list --state open --limit 50 --json number,title,labels \
+  --jq 'sort_by(.title) | .[] | "#\(.number) \(.title)"'
+gh issue view <number>
+gh issue create --title "[<phase>.<slice>] <Task title>" --label "phase-<n>" --body "<Acceptance criteria>"
 ```
+
+When picking up work, always select the **earliest open numbered issue** (lowest `[<phase>.<slice>]` number) that is not already covered by an open PR, and include `Closes #<number>` in the PR body so it auto-closes on merge.
