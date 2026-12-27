@@ -64,6 +64,11 @@ export function sanitizeLineageNode(raw: unknown): LineageNode | null {
   if (!Array.isArray(genomeObj.segments) || !Array.isArray(genomeObj.limbPairs)) {
     return null;
   }
+  const isPlainObj = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!genomeObj.segments.every(isPlainObj) || !genomeObj.limbPairs.every(isPlainObj)) {
+    return null;
+  }
 
   return {
     id: obj.id.trim(),
@@ -101,11 +106,14 @@ export function sanitizeLineageSnapshot(raw: unknown): LineageSnapshot | null {
     typeof obj.activeNodeId === 'string' ? nodes.find((n) => n.id === obj.activeNodeId) : undefined;
   const fallbackNode = nodes[nodes.length - 1]!;
   const chosen = activeNode ?? fallbackNode;
+  const ownerUserId =
+    typeof obj.ownerUserId === 'string' && obj.ownerUserId.trim() ? obj.ownerUserId.trim() : null;
 
   return {
     activeRunId: chosen.runId,
     activeNodeId: chosen.id,
     nodes,
+    ownerUserId,
   };
 }
 
@@ -186,7 +194,9 @@ export function pruneLineageNodes(
 ): LineageNode[] {
   if (nodes.length <= maxNodes) return [...nodes];
 
-  const active = nodes.filter((n) => n.runId === activeRunId);
+  const active = nodes
+    .filter((n) => n.runId === activeRunId)
+    .sort((a, b) => a.createdAt - b.createdAt || a.generation - b.generation || a.id.localeCompare(b.id));
   const others = nodes
     .filter((n) => n.runId !== activeRunId)
     .sort((a, b) => b.createdAt - a.createdAt);

@@ -91,6 +91,12 @@
   outline: none;
 }
 
+.mount-dot:focus-visible {
+  stroke: var(--text-primary);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.8));
+}
+
 .mount-dot.is-active {
   fill: var(--accent-primary);
   stroke: var(--text-primary);

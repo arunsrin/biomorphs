@@ -28,8 +28,13 @@ export function LineageStrip({
   onSelectNode,
 }: LineageStripProps) {
   const activeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const didMountRef = useRef(false);
 
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     activeBtnRef.current?.scrollIntoView?.({
       behavior: 'smooth',
       inline: 'nearest',

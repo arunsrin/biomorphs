@@ -682,5 +682,45 @@ describe('worker HTTP routes', () => {
       env,
     );
     expect(badSync.status).toBe(400);
+
+    // Malformed segments/limbPairs element returns 400 (never 500 TypeError)
+    const nullSegmentSync = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          nodes: [
+            {
+              ...nodeRoot,
+              id: 'node_bad_segment',
+              genome: { ...sampleGenome, segments: [null] },
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(nullSegmentSync.status).toBe(400);
+
+    // Oversized raw genome (>16KB extra keys that clampGenome would strip) returns 400
+    const bloatedGenomeSync = await app.request(
+      'https://biomorphs.arunsr.in/api/lineage/sync',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          nodes: [
+            {
+              ...nodeRoot,
+              id: 'node_bloated',
+              genome: { ...sampleGenome, junk: 'x'.repeat(20_000) },
+            },
+          ],
+        }),
+      },
+      env,
+    );
+    expect(bloatedGenomeSync.status).toBe(400);
   });
 });

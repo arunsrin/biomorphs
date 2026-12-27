@@ -49,12 +49,18 @@ export function parseIncomingLineageNodes(
   const seen = new Set<string>();
   const nodes: LineageNode[] = [];
   for (const item of rawNodes) {
+    if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
+      const rawGenome = (item as Record<string, unknown>).genome;
+      if (rawGenome !== undefined) {
+        const rawSize = JSON.stringify(rawGenome).length;
+        if (rawSize > MAX_GENOME_JSON_BYTES) {
+          return { ok: false, error: 'Genome payload exceeds size limit.' };
+        }
+      }
+    }
     const clean = sanitizeLineageNode(item);
     if (!clean) {
       return { ok: false, error: 'One or more lineage nodes are invalid.' };
-    }
-    if (JSON.stringify(clean.genome).length > MAX_GENOME_JSON_BYTES) {
-      return { ok: false, error: 'Genome payload exceeds size limit.' };
     }
     if (!seen.has(clean.id)) {
       seen.add(clean.id);

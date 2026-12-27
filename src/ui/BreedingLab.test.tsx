@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
-import { clearGuestLineage } from '../data/lineageStorage';
+import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
+import { createGenesisGenome, createSeededRng } from '../domain';
 import * as canvasModule from './canvas';
 import { BreedingLab } from './BreedingLab';
 
@@ -213,5 +214,138 @@ describe('BreedingLab', () => {
       expect(syncSpy).toHaveBeenCalledTimes(2);
     });
     expect(syncSpy.mock.calls[1]?.[0]).toHaveLength(1);
+  });
+
+  it('retries all unacked ancestors when initial login sync fails and user keeps breeding', async () => {
+    const syncSpy = vi
+      .spyOn(apiClient, 'syncLineage')
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockImplementation(async (nodes) => ({ mergedCount: nodes.length, nodes }));
+
+    const { rerender } = render(<BreedingLab user={null} />);
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+
+    rerender(
+      <BreedingLab
+        user={{ id: 'u1', username: 'darwin_42', displayName: 'Charles', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Saved on device · sync paused')).toBeInTheDocument();
+    });
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(syncSpy.mock.calls[0]?.[0]).toHaveLength(2);
+
+    // Next breed retries Gen 0, Gen 1, AND Gen 2 together so no child is orphaned
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Synced to account')).toBeInTheDocument();
+    });
+    expect(syncSpy).toHaveBeenCalledTimes(2);
+    expect(syncSpy.mock.calls[1]?.[0]).toHaveLength(3);
+  });
+
+  it('restores cloud lineage on a fresh untouched device when signing in', async () => {
+    const biome = {
+      terrain: 'murky-swamp' as const,
+      climate: 'oxygen-surge' as const,
+      threat: 'apex-stalkers' as const,
+    };
+    const remoteNodes = [
+      {
+        id: 'cloud_g0',
+        runId: 'cloud_run',
+        parentNodeId: null,
+        generation: 0,
+        genome: createGenesisGenome(createSeededRng(10)),
+        biome,
+        fitness: 50,
+        createdAt: 1000,
+      },
+      {
+        id: 'cloud_g1',
+        runId: 'cloud_run',
+        parentNodeId: 'cloud_g0',
+        generation: 1,
+        genome: createGenesisGenome(createSeededRng(20)),
+        biome,
+        fitness: 78,
+        createdAt: 2000,
+      },
+    ];
+    const syncSpy = vi
+      .spyOn(apiClient, 'syncLineage')
+      .mockResolvedValue({ mergedCount: 0, nodes: remoteNodes });
+
+    const { rerender } = render(<BreedingLab user={null} />);
+    rerender(
+      <BreedingLab
+        user={{ id: 'u1', username: 'darwin_42', displayName: 'Charles', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+    });
+    expect(syncSpy).toHaveBeenCalledWith([]);
+    expect(screen.getByText(/Loaded Generation 1 from your account/i)).toBeInTheDocument();
+    expect(loadGuestLineage()?.ownerUserId).toBe('u1');
+  });
+
+  it('isolates account lineages across logout and hides account cache from guests', async () => {
+    const biome = {
+      terrain: 'murky-swamp' as const,
+      climate: 'oxygen-surge' as const,
+      threat: 'apex-stalkers' as const,
+    };
+    saveGuestLineage({
+      activeRunId: 'run_a',
+      activeNodeId: 'node_a5',
+      ownerUserId: 'user_a',
+      nodes: [
+        {
+          id: 'node_a5',
+          runId: 'run_a',
+          parentNodeId: null,
+          generation: 5,
+          genome: createGenesisGenome(createSeededRng(55)),
+          biome,
+          fitness: 88,
+          createdAt: 5000,
+        },
+      ],
+    });
+
+    const syncSpy = vi
+      .spyOn(apiClient, 'syncLineage')
+      .mockImplementation(async (nodes) => ({ mergedCount: nodes.length, nodes }));
+
+    // Guest mount must NOT display User A's cached Generation 5 specimen
+    const { rerender } = render(<BreedingLab user={null} />);
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+
+    // User A signs in, breeds a generation, and signs out
+    rerender(
+      <BreedingLab user={{ id: 'user_a', username: 'alice', displayName: 'Alice', createdAt: 1 }} />,
+    );
+    await waitFor(() => expect(screen.getByText('Synced to account')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+    });
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledTimes(2));
+
+    rerender(<BreedingLab user={null} />);
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+    expect(loadGuestLineage()).toBeNull();
+
+    // User B signs in — must NOT receive any of User A's nodes
+    syncSpy.mockClear();
+    rerender(
+      <BreedingLab user={{ id: 'user_b', username: 'bob', displayName: 'Bob', createdAt: 2 }} />,
+    );
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledTimes(1));
+    expect(syncSpy.mock.calls[0]?.[0]).toEqual([]);
   });
 });

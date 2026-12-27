@@ -22,7 +22,10 @@ export function loadGuestLineage(): LineageSnapshot | null {
 
   try {
     const raw = storage.getItem(LINEAGE_STORAGE_KEY);
-    if (!raw) return memoryFallback;
+    if (!raw) {
+      memoryFallback = null;
+      return null;
+    }
     const parsed: unknown = JSON.parse(raw);
     const clean = sanitizeLineageSnapshot(parsed);
     memoryFallback = clean;

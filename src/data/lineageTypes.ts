@@ -15,6 +15,8 @@ export interface LineageSnapshot {
   activeRunId: string;
   activeNodeId: string;
   nodes: LineageNode[];
+  /** Account ID that owns cached nodes, or null/undefined for guest sessions. */
+  ownerUserId?: string | null;
 }
 
 export interface LineageListResponse {

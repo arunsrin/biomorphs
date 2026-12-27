@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from '../data/apiClient';
-import { loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
+import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import type { LineageNode } from '../data/lineageTypes';
 import {
   createNodeId,
@@ -61,6 +61,8 @@ interface LabState {
   activeRunId: string;
   activeNodeId: string;
   nodes: LineageNode[];
+  /** Account ID that owns the current lineage nodes, or null for guest sessions. */
+  ownerUserId: string | null;
   /** True while the user hasn't interacted yet on a brand-new default Gen 0 seed. */
   isFreshDefault: boolean;
   announcement: string;
@@ -94,31 +96,8 @@ function breedPair(
   };
 }
 
-function createInitialLabState(): LabState {
+function createFreshGuestState(): LabState {
   const intensity: MutationIntensity = 'moderate';
-  const saved = loadGuestLineage();
-  if (saved && saved.nodes.length > 0) {
-    const activeNode =
-      saved.nodes.find((n) => n.id === saved.activeNodeId) ?? saved.nodes[saved.nodes.length - 1]!;
-    const seedCursor = (activeNode.generation * 97 + INITIAL_SEED + saved.nodes.length * 13) % 2147483647;
-    const { offspringA, offspringB, nextSeed } = breedPair(activeNode.genome, intensity, seedCursor);
-    return {
-      generation: activeNode.generation,
-      parent: activeNode.genome,
-      parentSeed: seedCursor,
-      offspringA,
-      offspringB,
-      ecosystem: activeNode.biome,
-      intensity,
-      nextSeed,
-      activeRunId: activeNode.runId,
-      activeNodeId: activeNode.id,
-      nodes: saved.nodes,
-      isFreshDefault: false,
-      announcement: '',
-    };
-  }
-
   const parent = createGenesisGenome(createSeededRng(INITIAL_SEED));
   const ecosystem: EcosystemConfig = {
     terrain: 'murky-swamp',
@@ -150,9 +129,40 @@ function createInitialLabState(): LabState {
     activeRunId: runId,
     activeNodeId: rootId,
     nodes: [rootNode],
+    ownerUserId: null,
     isFreshDefault: true,
     announcement: '',
   };
+}
+
+function createInitialLabState(): LabState {
+  const intensity: MutationIntensity = 'moderate';
+  const saved = loadGuestLineage();
+  // Never show an account-owned cached lineage to a signed-out guest session.
+  if (saved && saved.nodes.length > 0 && saved.ownerUserId == null) {
+    const activeNode =
+      saved.nodes.find((n) => n.id === saved.activeNodeId) ?? saved.nodes[saved.nodes.length - 1]!;
+    const seedCursor = (activeNode.generation * 97 + INITIAL_SEED + saved.nodes.length * 13) % 2147483647;
+    const { offspringA, offspringB, nextSeed } = breedPair(activeNode.genome, intensity, seedCursor);
+    return {
+      generation: activeNode.generation,
+      parent: activeNode.genome,
+      parentSeed: seedCursor,
+      offspringA,
+      offspringB,
+      ecosystem: activeNode.biome,
+      intensity,
+      nextSeed,
+      activeRunId: activeNode.runId,
+      activeNodeId: activeNode.id,
+      nodes: saved.nodes,
+      ownerUserId: null,
+      isFreshDefault: false,
+      announcement: '',
+    };
+  }
+
+  return createFreshGuestState();
 }
 
 function formatDelta(delta: number): string {
@@ -237,12 +247,11 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncStateLabel>('local');
 
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const userRef = useRef(user);
-  userRef.current = user;
-  const lastPushedCountRef = useRef(0);
-  const syncedUserIdRef = useRef<string | null>(null);
+  const prevUserIdRef = useRef<string | null>(null);
+  const initialSyncDoneRef = useRef<string | null>(null);
+  const ackedNodeIdsRef = useRef<Set<string>>(new Set());
+  const failedBatchKeyRef = useRef<string | null>(null);
+  const syncSeqRef = useRef(0);
 
   const terrainMeta = useMemo(() => getTerrainMeta(state.ecosystem.terrain), [state.ecosystem.terrain]);
   const climateMeta = useMemo(() => getClimateMeta(state.ecosystem.climate), [state.ecosystem.climate]);
@@ -275,48 +284,102 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
   );
   const branchCounts = useMemo(() => getBranchChildCounts(state.nodes), [state.nodes]);
 
-  // Persist guest lineage locally on every timeline change.
+  // Persist lineage locally after user interaction or cloud sync, tagged with ownerUserId.
   useEffect(() => {
+    if (state.isFreshDefault) return;
     saveGuestLineage({
       activeRunId: state.activeRunId,
       activeNodeId: state.activeNodeId,
       nodes: state.nodes,
+      ownerUserId: state.ownerUserId,
     });
-  }, [state.activeRunId, state.activeNodeId, state.nodes]);
+  }, [state.activeRunId, state.activeNodeId, state.nodes, state.isFreshDefault, state.ownerUserId]);
 
-  // Merge guest lineage upward when a user signs in (or pull cloud lineage on a fresh device).
+  // Sync guest lineage upward on login, pull cloud lineage on fresh devices, retry unacked
+  // ancestors after transient failures, and isolate cached data on logout or account switch.
   useEffect(() => {
+    const prevUserId = prevUserIdRef.current;
+
     if (!user) {
-      syncedUserIdRef.current = null;
-      lastPushedCountRef.current = 0;
+      if (prevUserId !== null) {
+        syncSeqRef.current += 1;
+        prevUserIdRef.current = null;
+        initialSyncDoneRef.current = null;
+        ackedNodeIdsRef.current.clear();
+        failedBatchKeyRef.current = null;
+        clearGuestLineage();
+        setState(createFreshGuestState());
+      }
       setSyncState('local');
       return;
     }
 
-    if (syncedUserIdRef.current === user.id) return;
-    let active = true;
     const currentUserId = user.id;
-    syncedUserIdRef.current = currentUserId;
+
+    if (
+      (prevUserId !== null && prevUserId !== currentUserId) ||
+      (state.ownerUserId !== null && state.ownerUserId !== currentUserId)
+    ) {
+      syncSeqRef.current += 1;
+      prevUserIdRef.current = currentUserId;
+      initialSyncDoneRef.current = null;
+      ackedNodeIdsRef.current.clear();
+      failedBatchKeyRef.current = null;
+      clearGuestLineage();
+      setState(createFreshGuestState());
+      setSyncState('syncing');
+      return;
+    }
+
+    prevUserIdRef.current = currentUserId;
+
+    const isInitialSync = initialSyncDoneRef.current !== currentUserId;
+    const unackedNodes = state.isFreshDefault
+      ? []
+      : pruneLineageNodes(state.nodes, state.activeRunId, 200).filter(
+          (node) => !ackedNodeIdsRef.current.has(node.id),
+        );
+
+    if (!isInitialSync && unackedNodes.length === 0) {
+      return;
+    }
+
+    const batchKey = `${currentUserId}:${isInitialSync ? 'init' : 'delta'}:${unackedNodes
+      .map((n) => n.id)
+      .join(',')}`;
+    if (failedBatchKeyRef.current === batchKey) {
+      return;
+    }
+
+    let active = true;
+    const seq = ++syncSeqRef.current;
     setSyncState('syncing');
 
-    const snapshot = stateRef.current;
-    const payloadNodes = snapshot.isFreshDefault
-      ? []
-      : pruneLineageNodes(snapshot.nodes, snapshot.activeRunId, 200);
-
     apiClient
-      .syncLineage(payloadNodes)
+      .syncLineage(unackedNodes)
       .then((res) => {
-        if (!active || userRef.current?.id !== currentUserId) return;
+        if (!active || seq !== syncSeqRef.current) return;
+
+        for (const node of unackedNodes) {
+          ackedNodeIdsRef.current.add(node.id);
+        }
+        for (const node of res.nodes) {
+          ackedNodeIdsRef.current.add(node.id);
+        }
+        initialSyncDoneRef.current = currentUserId;
+        failedBatchKeyRef.current = null;
+
         setState((prev) => {
-          const merged = mergeLineageNodes(prev.nodes, res.nodes);
-          const shouldRestoreCloud =
-            prev.isFreshDefault && res.nodes.length > 0;
+          if (prev.ownerUserId !== null && prev.ownerUserId !== currentUserId) {
+            return prev;
+          }
+          const shouldRestoreCloud = prev.isFreshDefault && res.nodes.length > 0;
           if (!shouldRestoreCloud) {
-            lastPushedCountRef.current = merged.length;
+            const merged = mergeLineageNodes(prev.nodes, res.nodes);
             return {
               ...prev,
               nodes: merged,
+              ownerUserId: currentUserId,
             };
           }
           const latestCloud = res.nodes[res.nodes.length - 1]!;
@@ -326,7 +389,6 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
             prev.intensity,
             seedCursor,
           );
-          lastPushedCountRef.current = res.nodes.length;
           return {
             ...prev,
             generation: latestCloud.generation,
@@ -339,6 +401,7 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
             activeRunId: latestCloud.runId,
             activeNodeId: latestCloud.id,
             nodes: res.nodes,
+            ownerUserId: currentUserId,
             isFreshDefault: false,
             announcement: `Loaded Generation ${latestCloud.generation} from your account.`,
           };
@@ -346,52 +409,34 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
         setSyncState('synced');
       })
       .catch(() => {
-        if (!active || userRef.current?.id !== currentUserId) return;
-        syncedUserIdRef.current = null;
+        if (!active || seq !== syncSeqRef.current) return;
+        failedBatchKeyRef.current = batchKey;
         setSyncState('error');
       });
 
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, state.nodes, state.activeRunId, state.isFreshDefault, state.ownerUserId]);
 
-  const pushNodesQuietly = useCallback((nodesToSync: LineageNode[]) => {
-    const activeUser = userRef.current;
-    if (!activeUser || nodesToSync.length === 0) return;
-
-    const currentUserId = activeUser.id;
-    setSyncState('syncing');
-    apiClient
-      .syncLineage(nodesToSync)
-      .then((res) => {
-        if (userRef.current?.id !== currentUserId) return;
-        lastPushedCountRef.current = res.nodes.length;
-        setSyncState('synced');
-      })
-      .catch(() => {
-        if (userRef.current?.id !== currentUserId) return;
-        setSyncState('error');
-      });
-  }, []);
-
-  const selectOffspring = useCallback(
-    (choice: 'A' | 'B') => {
-      setExportStatus(null);
-      setExportError(null);
-      const prev = stateRef.current;
+  const selectOffspring = useCallback((choice: 'A' | 'B') => {
+    setExportStatus(null);
+    setExportError(null);
+    const newNodeId = createNodeId('node');
+    const createdAt = Date.now();
+    setState((prev) => {
       const chosen = choice === 'A' ? prev.offspringA : prev.offspringB;
       const nextGen = prev.generation + 1;
       const nextScore = calculateFitness(chosen.genome, prev.ecosystem).score;
       const newNode: LineageNode = {
-        id: createNodeId('node'),
+        id: newNodeId,
         runId: prev.activeRunId,
         parentNodeId: prev.activeNodeId,
         generation: nextGen,
         genome: chosen.genome,
         biome: prev.ecosystem,
         fitness: nextScore,
-        createdAt: Date.now(),
+        createdAt,
       };
       const { offspringA, offspringB, nextSeed } = breedPair(
         chosen.genome,
@@ -399,7 +444,7 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
         prev.nextSeed,
       );
 
-      setState({
+      return {
         ...prev,
         generation: nextGen,
         parent: chosen.genome,
@@ -411,13 +456,9 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
         nodes: [...prev.nodes, newNode],
         isFreshDefault: false,
         announcement: `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).`,
-      });
-
-      const pendingNodes = prev.isFreshDefault ? [prev.nodes[0]!, newNode] : [newNode];
-      pushNodesQuietly(pendingNodes.filter(Boolean));
-    },
-    [pushNodesQuietly],
-  );
+      };
+    });
+  }, []);
 
   const rewindToNode = useCallback((node: LineageNode) => {
     setExportStatus(null);
@@ -487,37 +528,39 @@ export function BreedingLab({ shortcutsDisabled = false, user = null }: Breeding
   const handleNewGenesis = useCallback(() => {
     setExportStatus(null);
     setExportError(null);
-    const prev = stateRef.current;
-    const parentSeed = nextRandomSeed(prev.nextSeed + 211);
-    const parent = createGenesisGenome(createSeededRng(parentSeed));
     const runId = createNodeId('run');
-    const rootNode: LineageNode = {
-      id: createNodeId('node'),
-      runId,
-      parentNodeId: null,
-      generation: 0,
-      genome: parent,
-      biome: prev.ecosystem,
-      fitness: calculateFitness(parent, prev.ecosystem).score,
-      createdAt: Date.now(),
-    };
-    const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
-    setState({
-      ...prev,
-      generation: 0,
-      parent,
-      parentSeed,
-      offspringA,
-      offspringB,
-      nextSeed,
-      activeRunId: runId,
-      activeNodeId: rootNode.id,
-      nodes: [...prev.nodes, rootNode],
-      isFreshDefault: false,
-      announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
+    const rootNodeId = createNodeId('node');
+    const createdAt = Date.now();
+    setState((prev) => {
+      const parentSeed = nextRandomSeed(prev.nextSeed + 211);
+      const parent = createGenesisGenome(createSeededRng(parentSeed));
+      const rootNode: LineageNode = {
+        id: rootNodeId,
+        runId,
+        parentNodeId: null,
+        generation: 0,
+        genome: parent,
+        biome: prev.ecosystem,
+        fitness: calculateFitness(parent, prev.ecosystem).score,
+        createdAt,
+      };
+      const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
+      return {
+        ...prev,
+        generation: 0,
+        parent,
+        parentSeed,
+        offspringA,
+        offspringB,
+        nextSeed,
+        activeRunId: runId,
+        activeNodeId: rootNode.id,
+        nodes: [...prev.nodes, rootNode],
+        isFreshDefault: false,
+        announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
+      };
     });
-    pushNodesQuietly([rootNode]);
-  }, [pushNodesQuietly]);
+  }, []);
 
   const updateBiomeAxis = useCallback(
     <K extends keyof EcosystemConfig>(axis: K, value: EcosystemConfig[K]) => {

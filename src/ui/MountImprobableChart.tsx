@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { LineageNode } from '../data/lineageTypes';
 import './MountImprobableChart.css';
 
@@ -18,6 +19,7 @@ export function MountImprobableChart({
   activeNodeId,
   onSelectNode,
 }: MountImprobableChartProps) {
+  const gradId = useId();
   if (nodes.length === 0) return null;
 
   const plotW = SVG_W - PAD_X * 2;
@@ -73,11 +75,11 @@ export function MountImprobableChart({
       <svg
         className="mount-svg"
         viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-        role="img"
+        role="group"
         aria-label={`Fitness climbed from ${startFit} to ${latestFit}, peak ${peakFit}`}
       >
         <defs>
-          <linearGradient id="mount-area-grad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="rgba(56, 189, 248, 0.34)" />
             <stop offset="100%" stopColor="rgba(56, 189, 248, 0.02)" />
           </linearGradient>
@@ -103,7 +105,7 @@ export function MountImprobableChart({
           className="mount-base-line"
         />
 
-        {areaPath && <path d={areaPath} fill="url(#mount-area-grad)" />}
+        {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
         {points.length > 1 && <path d={linePath} className="mount-line" />}
 
         {points.map(({ node, x, y }) => {

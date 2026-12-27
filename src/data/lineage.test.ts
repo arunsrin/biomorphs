@@ -12,6 +12,7 @@ import {
   getBranchChildCounts,
   mergeLineageNodes,
   pruneLineageNodes,
+  sanitizeLineageNode,
   sanitizeLineageSnapshot,
 } from './lineageUtils';
 
@@ -77,7 +78,7 @@ describe('lineageUtils & lineageStorage', () => {
     expect(merged.find((n) => n.id === 'n1')?.createdAt).toBe(200);
   });
 
-  it('prunes older inactive runs while keeping the active run intact', () => {
+  it('prunes older inactive runs while keeping the active run intact and sorts active nodes before slicing', () => {
     const oldRun = [
       makeNode('old0', null, 0, 40, 10, 'run_old'),
       makeNode('old1', 'old0', 1, 45, 20, 'run_old'),
@@ -93,24 +94,46 @@ describe('lineageUtils & lineageStorage', () => {
     expect(pruned.some((n) => n.id === 'act1')).toBe(true);
     expect(pruned.some((n) => n.id === 'old1')).toBe(true);
     expect(pruned.some((n) => n.id === 'old0')).toBe(false);
+
+    // Unsorted active nodes exceeding maxNodes keep the newest ones chronologically
+    const unsortedActive = [
+      makeNode('a2', 'a1', 2, 70, 300, 'run_act'),
+      makeNode('a0', null, 0, 50, 100, 'run_act'),
+      makeNode('a1', 'a0', 1, 60, 200, 'run_act'),
+    ];
+    const sliced = pruneLineageNodes(unsortedActive, 'run_act', 2);
+    expect(sliced.map((n) => n.id)).toEqual(['a1', 'a2']);
   });
 
-  it('sanitizes corrupted snapshots and persists/loads guest lineage via localStorage', () => {
+  it('rejects non-object segment or limbPair entries during sanitization', () => {
+    const valid = makeNode('n0', null, 0, 50, 100);
+    expect(sanitizeLineageNode({ ...valid, genome: { ...valid.genome, segments: [null] } })).toBeNull();
+    expect(sanitizeLineageNode({ ...valid, genome: { ...valid.genome, limbPairs: ['bad'] } })).toBeNull();
+    expect(sanitizeLineageNode(valid)?.id).toBe('n0');
+  });
+
+  it('sanitizes corrupted snapshots, preserves ownerUserId, and clears fallback when storage key disappears', () => {
     expect(sanitizeLineageSnapshot({ nodes: [{ bad: true }] })).toBeNull();
     expect(loadGuestLineage()).toBeNull();
 
     const n0 = makeNode('n0', null, 0, 54, 1000);
-    saveGuestLineage({ activeRunId: 'run_1', activeNodeId: 'n0', nodes: [n0] });
+    saveGuestLineage({ activeRunId: 'run_1', activeNodeId: 'n0', nodes: [n0], ownerUserId: 'u_alpha' });
     expect(localStorage.getItem(LINEAGE_STORAGE_KEY)).toBeTruthy();
 
     const loaded = loadGuestLineage();
     expect(loaded?.activeNodeId).toBe('n0');
     expect(loaded?.nodes[0]?.fitness).toBe(54);
+    expect(loaded?.ownerUserId).toBe('u_alpha');
 
     // Corrupted JSON falls back cleanly
     localStorage.setItem(LINEAGE_STORAGE_KEY, '{not-json');
     expect(loadGuestLineage()?.activeNodeId).toBe('n0');
 
+    // External storage removal clears memoryFallback too
+    localStorage.removeItem(LINEAGE_STORAGE_KEY);
+    expect(loadGuestLineage()).toBeNull();
+
+    saveGuestLineage({ activeRunId: 'run_1', activeNodeId: 'n0', nodes: [n0] });
     clearGuestLineage();
     expect(localStorage.getItem(LINEAGE_STORAGE_KEY)).toBeNull();
     expect(loadGuestLineage()).toBeNull();
