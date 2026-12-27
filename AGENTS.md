@@ -4,7 +4,7 @@ This repository contains **Biomorphs: The Evolutionary Watchmaker**, a full-stac
 
 - **Remote Repository:** `git@github.com:arunsrin/biomorphs.git` (public)
 - **Live Domain:** `https://biomorphs.arunsr.in`
-- **Todoist Backlog Project:** `Biomorphs 🧬` (ID: `6j9CCPcc97Rh97Hw`)
+- **Backlog:** GitHub Issues on `arunsrin/biomorphs` (ordered by phase milestone & slice number)
 - **Historical Reference (Non-Binding):** `../tools/src/tools/biomorphs` — inspiration only; we are building fresh with cleaner architecture.
 
 ---
@@ -78,11 +78,12 @@ Every feature slice is considered incomplete until all applicable checks pass in
 
 ---
 
-## 5. Backlog Management (Todoist)
+## 5. Backlog Management (GitHub Issues)
 
-Backlog items live in Todoist project **`Biomorphs 🧬`** (ID: `6j9CCPcc97Rh97Hw`):
+Backlog items live in **GitHub Issues** on `arunsrin/biomorphs`, grouped by **Phase Milestones** (`Phase 0`–`Phase 5`) and numbered by slice (`[0.1]`, `[1.2]`, `[1.3]`, ...). When picking the next task, pick the lowest-numbered open slice matching the current phase:
 
 ```powershell
-td task list --project "Biomorphs 🧬" --json
-td task add "<Task title>" --project "Biomorphs 🧬" --section "<Phase>" --description "<Acceptance criteria>"
+gh issue list --state open --limit 50
+gh issue list --label phase-1 --state open
+gh issue create --title "[X.Y] Task title" --milestone "Phase X: ..." --label "phase-x" --body "Acceptance criteria"
 ```
