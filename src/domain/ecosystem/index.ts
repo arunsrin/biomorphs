@@ -1,0 +1,48 @@
+export type {
+  AmbientParticle,
+  BiosphereBounds,
+  BiosphereCounters,
+  BiosphereEvent,
+  BiosphereEventKind,
+  BiosphereEventSeverity,
+  BiosphereState,
+  BiosphereStatus,
+  CarryingCapacity,
+  CreateBiosphereOptions,
+  ExtinctionCause,
+  ExtinctionDebrief,
+  FloraKind,
+  FloraProp,
+  ParticleKind,
+  PlayerOrganism,
+  PlayerStats,
+  PredatorEntity,
+  PredatorKind,
+  PreyArchetype,
+  PreyEntity,
+  RivalEntity,
+  Vec2,
+} from './types';
+
+export {
+  APEX_FITNESS_THRESHOLD,
+  APEX_MIN_ENERGY,
+  APEX_SURVIVAL_SECONDS,
+  DEFAULT_BIOSPHERE_BOUNDS,
+  EXTINCTION_COPY,
+  FLORA_KIND_BY_TERRAIN,
+  MAX_BIOSPHERE_EVENTS,
+  MAX_SIMULATION_DT,
+  PARTICLE_KIND_BY_CLIMATE,
+  PREDATOR_KIND_BY_THREAT,
+  PREDATOR_KIND_STATS,
+  PREY_ARCHETYPE_STATS,
+  PREY_POOL_BY_TERRAIN,
+} from './constants';
+
+export {
+  computeEffectiveDetectionRadius,
+  createBiosphere,
+  setBiosphereTarget,
+  stepBiosphere,
+} from './simulation';
