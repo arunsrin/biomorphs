@@ -53,7 +53,7 @@ export const TERRAINS: readonly BiomeAxisMeta<TerrainId>[] = [
     id: 'crystalline-caverns',
     label: 'Crystalline Caverns',
     shortDescription: 'Echoing mineral spires lit by prism refraction.',
-    pressureSummary: 'Favors precision antennae, keen vision, and agile narrow forms.',
+    pressureSummary: 'Favors precision antennae and agile narrow forms.',
     accentHue: 280,
   },
 ];
@@ -101,7 +101,7 @@ export const THREATS: readonly BiomeAxisMeta<ThreatId>[] = [
     id: 'apex-stalkers',
     label: 'Apex Stalkers',
     shortDescription: 'Armored ambush predators patrolling the biome.',
-    pressureSummary: 'Rewards defensive serrations, jaws/fangs, and stealthy hues.',
+    pressureSummary: 'Rewards defensive serrations, jaws/fangs, and low-glow silhouettes.',
     accentHue: 0,
   },
   {
@@ -115,7 +115,7 @@ export const THREATS: readonly BiomeAxisMeta<ThreatId>[] = [
     id: 'parasite-swarms',
     label: 'Parasite Swarms',
     shortDescription: 'Tiny latching mites hunting soft tissue.',
-    pressureSummary: 'Rewards dorsal serrations, claws, and low-surface markings.',
+    pressureSummary: 'Rewards dorsal serrations and grooming claws.',
     accentHue: 60,
   },
   {

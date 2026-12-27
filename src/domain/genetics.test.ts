@@ -147,5 +147,102 @@ describe('pure-TS genetics, fitness & DNA codec (Slice 1.2)', () => {
     expect(decodeDna('%%%not-base64%%%').ok).toBe(false);
     expect(decodeDna(btoa('[]')).ok).toBe(false);
     expect(decodeDna(btoa('{"segments":[],"limbPairs":[]}')).ok).toBe(false);
+    expect(decodeDna('A'.repeat(8193)).ok).toBe(false);
+
+    // Embedded whitespace is tolerated
+    expect(decodeDna(`  ${dna.slice(0, 20)}\n${dna.slice(20)}  `).ok).toBe(true);
+
+    // Valid Base64 with invalid UTF-8 bytes returns distinct error
+    const badUtf8 = decodeDna('//8=');
+    expect(badUtf8.ok).toBe(false);
+    if (!badUtf8.ok) expect(badUtf8.error).toMatch(/UTF-8/i);
+
+    // Non-boolean serrations and non-string enum fields rejected
+    const badBool = { ...genome, serrations: 'false' };
+    expect(decodeDna(btoa(JSON.stringify(badBool))).ok).toBe(false);
+    const badEnumType = { ...genome, antennaTip: 42 };
+    expect(decodeDna(btoa(JSON.stringify(badEnumType))).ok).toBe(false);
+    const badAllometry = { ...genome, allometricGradient: 'high' };
+    expect(decodeDna(btoa(JSON.stringify(badAllometry))).ok).toBe(false);
+
+    // Unknown string enum falls back cleanly inside clampGenome
+    const futureEnum = { ...genome, antennaTip: 'laser-whisker' };
+    const futureDecoded = decodeDna(btoa(JSON.stringify(futureEnum)));
+    expect(futureDecoded.ok).toBe(true);
+    if (futureDecoded.ok) {
+      expect(futureDecoded.genome.antennaTip).toBe('bulb');
+    }
+  });
+
+  it('scales mutation drift by intensity and respects bounds under fuzzing', () => {
+    const parent = createGenesisGenome(createSeededRng(17));
+    const subtleRng = createSeededRng(101);
+    const radicalRng = createSeededRng(101);
+
+    let subtleDrift = 0;
+    let radicalDrift = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const s = mutateGenome(parent, 'subtle', subtleRng);
+      const r = mutateGenome(parent, 'radical', radicalRng);
+      subtleDrift += Math.abs(s.antennaLength - parent.antennaLength) + Math.abs(s.eyeSize - parent.eyeSize);
+      radicalDrift += Math.abs(r.antennaLength - parent.antennaLength) + Math.abs(r.eyeSize - parent.eyeSize);
+
+      for (const candidate of [s, r]) {
+        expect(candidate.segments.length).toBeGreaterThanOrEqual(GENOME_BOUNDS.segments.min);
+        expect(candidate.segments.length).toBeLessThanOrEqual(GENOME_BOUNDS.segments.max);
+        expect(candidate.limbPairs.length).toBeGreaterThanOrEqual(GENOME_BOUNDS.limbPairs.min);
+        expect(candidate.limbPairs.length).toBeLessThanOrEqual(GENOME_BOUNDS.limbPairs.max);
+        expect(candidate.primaryHue).toBeGreaterThanOrEqual(0);
+        expect(candidate.primaryHue).toBeLessThan(360);
+        expect(Number.isFinite(candidate.allometricGradient)).toBe(true);
+      }
+    }
+    expect(radicalDrift).toBeGreaterThan(subtleDrift);
+  });
+
+  it('handles NaN/Infinity clamping, -0.001 hue wrap, all 16 biome axes, and PRNG edge cases', () => {
+    const base = createGenesisGenome(createSeededRng(5));
+    const clamped = clampGenome({
+      ...base,
+      primaryHue: -0.001,
+      secondaryHue: Number.NaN,
+      glowIntensity: Number.POSITIVE_INFINITY,
+      segments: Array.from({ length: 10 }, () => ({ width: 20, height: 20, yOffset: 0 })),
+      limbPairs: Array.from({ length: 8 }, () => ({
+        length1: 20,
+        length2: 20,
+        angle1: 0,
+        angle2: 0,
+        thickness: 4,
+        tipType: 'taper',
+      })),
+    });
+    expect(clamped.primaryHue).toBe(0);
+    expect(clamped.secondaryHue).toBe(0);
+    expect(clamped.glowIntensity).toBe(GENOME_BOUNDS.glowIntensity.min);
+    expect(clamped.segments.length).toBe(GENOME_BOUNDS.segments.max);
+    expect(clamped.limbPairs.length).toBe(GENOME_BOUNDS.limbPairs.max);
+
+    for (const t of TERRAINS) {
+      for (const c of CLIMATES) {
+        for (const h of THREATS) {
+          const ev = calculateFitness(base, { terrain: t.id, climate: c.id, threat: h.id });
+          expect(ev.score).toBeGreaterThanOrEqual(10);
+          expect(ev.score).toBeLessThanOrEqual(100);
+          expect(Number.isFinite(ev.metabolicCost)).toBe(true);
+        }
+      }
+    }
+
+    const rng = createSeededRng(99);
+    expect(rng.chance(0)).toBe(false);
+    expect(rng.chance(1)).toBe(true);
+    expect(Number.isFinite(rng.gaussian(0, 1))).toBe(true);
+    expect(() => rng.pick([])).toThrow();
+    expect(() => rng.int(5, 3)).toThrow(RangeError);
+    expect(() => rng.int(1.2, 1.8)).toThrow(RangeError);
+    const val = rng.int(2, 4);
+    expect(val).toBeGreaterThanOrEqual(2);
+    expect(val).toBeLessThanOrEqual(4);
   });
 });

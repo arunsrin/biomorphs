@@ -86,9 +86,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function wrapHue(hue: number): number {
+function normalizeHue(hue: number): number {
   if (!Number.isFinite(hue)) return 0;
-  return ((hue % 360) + 360) % 360;
+  const rounded = round2(((hue % 360) + 360) % 360);
+  return rounded >= 360 ? 0 : rounded;
 }
 
 function round2(value: number): number {
@@ -184,9 +185,9 @@ export function clampGenome(genome: BiomorphGenome): BiomorphGenome {
       ? genome.headApparatus
       : 'none',
     serrations: Boolean(genome.serrations),
-    primaryHue: round2(wrapHue(genome.primaryHue)),
-    secondaryHue: round2(wrapHue(genome.secondaryHue)),
-    glowHue: round2(wrapHue(genome.glowHue)),
+    primaryHue: normalizeHue(genome.primaryHue),
+    secondaryHue: normalizeHue(genome.secondaryHue),
+    glowHue: normalizeHue(genome.glowHue),
     markingsCount: Math.round(
       clamp(genome.markingsCount, GENOME_BOUNDS.markingsCount.min, GENOME_BOUNDS.markingsCount.max),
     ),
@@ -422,9 +423,9 @@ export function mutateGenome(
   }
 
   // Pigmentation, bioluminescence & developmental pleiotropy
-  next.primaryHue = wrapHue(next.primaryHue + rng.gaussian(0, cfg.colorShift));
-  next.secondaryHue = wrapHue(next.secondaryHue + rng.gaussian(0, cfg.colorShift));
-  next.glowHue = wrapHue(next.glowHue + rng.gaussian(0, cfg.colorShift));
+  next.primaryHue = normalizeHue(next.primaryHue + rng.gaussian(0, cfg.colorShift));
+  next.secondaryHue = normalizeHue(next.secondaryHue + rng.gaussian(0, cfg.colorShift));
+  next.glowHue = normalizeHue(next.glowHue + rng.gaussian(0, cfg.colorShift));
   next.glowIntensity = jitter(
     next.glowIntensity,
     GENOME_BOUNDS.glowIntensity.min,

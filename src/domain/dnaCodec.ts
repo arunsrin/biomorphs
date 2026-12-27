@@ -25,7 +25,7 @@ function utf8ToBase64(text: string): string {
   return out;
 }
 
-function base64ToUtf8(b64: string): string | null {
+function base64ToBytes(b64: string): Uint8Array | null {
   const cleaned = b64.replace(/\s+/g, '');
   if (cleaned.length === 0 || cleaned.length % 4 !== 0) return null;
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) return null;
@@ -46,13 +46,7 @@ function base64ToUtf8(b64: string): string | null {
     if (c3Char !== '=') bytes.push(triple & 0xff);
   }
 
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
-      new Uint8Array(bytes),
-    );
-  } catch {
-    return null;
-  }
+  return new Uint8Array(bytes);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -88,9 +82,16 @@ export function decodeDna(raw: string): DnaDecodeResult {
     return { ok: false, error: 'DNA string exceeds maximum allowed length.' };
   }
 
-  const jsonText = base64ToUtf8(trimmed);
-  if (jsonText === null) {
+  const bytes = base64ToBytes(trimmed);
+  if (bytes === null) {
     return { ok: false, error: 'DNA string is not valid Base64.' };
+  }
+
+  let jsonText: string;
+  try {
+    jsonText = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return { ok: false, error: 'DNA payload contains invalid UTF-8 bytes.' };
   }
 
   let parsed: unknown;
@@ -156,10 +157,19 @@ export function decodeDna(raw: string): DnaDecodeResult {
     }
   }
 
+  if (typeof parsed.serrations !== 'boolean') {
+    return { ok: false, error: 'DNA field "serrations" must be a boolean.' };
+  }
+  for (const enumKey of ['antennaTip', 'headApparatus', 'markingsStyle'] as const) {
+    if (typeof parsed[enumKey] !== 'string') {
+      return { ok: false, error: `DNA field "${enumKey}" must be a string.` };
+    }
+  }
   if (parsed.allometricGradient !== undefined && !isFiniteNumber(parsed.allometricGradient)) {
     return { ok: false, error: 'DNA field "allometricGradient" must be a finite number.' };
   }
 
+  // Unknown string enum values fall back safely inside clampGenome for forward compatibility.
   const genome = clampGenome({
     schemaVersion: GENOME_SCHEMA_VERSION,
     segments: parsed.segments as BiomorphGenome['segments'],
@@ -172,7 +182,7 @@ export function decodeDna(raw: string): DnaDecodeResult {
     eyeSize: parsed.eyeSize as number,
     eyeSpacing: parsed.eyeSpacing as number,
     headApparatus: parsed.headApparatus as BiomorphGenome['headApparatus'],
-    serrations: Boolean(parsed.serrations),
+    serrations: parsed.serrations,
     primaryHue: parsed.primaryHue as number,
     secondaryHue: parsed.secondaryHue as number,
     glowHue: parsed.glowHue as number,

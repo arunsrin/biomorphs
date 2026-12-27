@@ -299,7 +299,8 @@ export function calculateFitness(
       push(
         'dark-sensors',
         'Nocturnal Sensors',
-        (genome.eyeSize >= 5.5 ? 6 : -4) + (genome.antennaCount >= 2 ? 5 : -5),
+        (genome.eyeSize >= 5.5 ? 6 : -4) +
+          (genome.antennaCount >= 2 && genome.antennaLength >= 24 ? 5 : -5),
         'climate',
         'Large eyes paired with long antennae navigate pitch blackness.',
       );

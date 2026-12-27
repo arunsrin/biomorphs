@@ -33,6 +33,9 @@ export function createSeededRng(seed: number): Rng {
   const int = (min: number, max: number): number => {
     const lo = Math.ceil(min);
     const hi = Math.floor(max);
+    if (hi < lo) {
+      throw new RangeError(`Invalid integer range: [${min}, ${max}]`);
+    }
     return Math.floor(next() * (hi - lo + 1)) + lo;
   };
 
