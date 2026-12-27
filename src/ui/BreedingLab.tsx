@@ -44,6 +44,7 @@ interface LabState {
   ecosystem: EcosystemConfig;
   intensity: MutationIntensity;
   nextSeed: number;
+  announcement: string;
 }
 
 const INITIAL_SEED = 20261227;
@@ -93,6 +94,7 @@ function createInitialLabState(): LabState {
     ecosystem,
     intensity,
     nextSeed,
+    announcement: '',
   };
 }
 
@@ -174,7 +176,6 @@ function DiffChips({ changes }: DiffChipsProps) {
 
 export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
   const [state, setState] = useState<LabState>(createInitialLabState);
-  const [announcement, setAnnouncement] = useState('');
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -211,7 +212,6 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
       const nextGen = prev.generation + 1;
       const { offspringA, offspringB, nextSeed } = breedPair(chosen.genome, prev.intensity, prev.nextSeed);
       const nextScore = calculateFitness(chosen.genome, prev.ecosystem).score;
-      setAnnouncement(`Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).`);
       return {
         ...prev,
         generation: nextGen,
@@ -220,6 +220,7 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
         offspringA,
         offspringB,
         nextSeed,
+        announcement: `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).`,
       };
     });
   }, []);
@@ -228,13 +229,13 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
     setState((prev) => {
       if (prev.intensity === intensity) return prev;
       const { offspringA, offspringB, nextSeed } = breedPair(prev.parent, intensity, prev.nextSeed);
-      setAnnouncement(`Mutation intensity set to ${intensity}.`);
       return {
         ...prev,
         intensity,
         offspringA,
         offspringB,
         nextSeed,
+        announcement: `Mutation intensity set to ${intensity}.`,
       };
     });
   }, []);
@@ -243,10 +244,22 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
     setExportStatus(null);
     setExportError(null);
     setState((prev) => {
-      const nextSeed = nextRandomSeed(prev.nextSeed + 79);
-      const ecosystem = randomEcosystem(createSeededRng(nextSeed));
-      setAnnouncement(`Biome shifted to ${formatEcosystemTitle(ecosystem)}.`);
-      return { ...prev, ecosystem, nextSeed };
+      let nextSeed = nextRandomSeed(prev.nextSeed + 79);
+      let ecosystem = randomEcosystem(createSeededRng(nextSeed));
+      if (
+        ecosystem.terrain === prev.ecosystem.terrain &&
+        ecosystem.climate === prev.ecosystem.climate &&
+        ecosystem.threat === prev.ecosystem.threat
+      ) {
+        nextSeed = nextRandomSeed(nextSeed + 17);
+        ecosystem = randomEcosystem(createSeededRng(nextSeed));
+      }
+      return {
+        ...prev,
+        ecosystem,
+        nextSeed,
+        announcement: `Biome shifted to ${formatEcosystemTitle(ecosystem)}.`,
+      };
     });
   }, []);
 
@@ -257,7 +270,6 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
       const parentSeed = nextRandomSeed(prev.nextSeed + 211);
       const parent = createGenesisGenome(createSeededRng(parentSeed));
       const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
-      setAnnouncement('New Genesis specimen created at Generation 0.');
       return {
         ...prev,
         generation: 0,
@@ -266,6 +278,7 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
         offspringA,
         offspringB,
         nextSeed,
+        announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
       };
     });
   }, []);
@@ -276,8 +289,11 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
       setExportError(null);
       setState((prev) => {
         const ecosystem = { ...prev.ecosystem, [axis]: value };
-        setAnnouncement(`Biome updated to ${formatEcosystemTitle(ecosystem)}.`);
-        return { ...prev, ecosystem };
+        return {
+          ...prev,
+          ecosystem,
+          announcement: `Biome updated to ${formatEcosystemTitle(ecosystem)}.`,
+        };
       });
     },
     [],
@@ -294,11 +310,14 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
         subtitle: `Fitness ${parentFitness.score} · ${getTerrainMeta(state.ecosystem.terrain).label}`,
       });
       const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `biomorph-gen-${state.generation}-${state.parentSeed}.png`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `biomorph-gen-${state.generation}-${state.parentSeed}.png`;
+        link.click();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
       setExportStatus('Exported 1024×1024 PNG');
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'PNG export failed.');
@@ -309,7 +328,7 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
     if (shortcutsDisabled) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (isEditableTarget(event.target)) return;
 
       const key = event.key.toLowerCase();
@@ -358,7 +377,7 @@ export function BreedingLab({ shortcutsDisabled = false }: BreedingLabProps) {
   return (
     <div className="lab-shell" aria-label="Breeding Lab">
       <div className="sr-only" aria-live="polite">
-        {announcement}
+        {state.announcement}
       </div>
 
       {/* Biome Selector & Pressures */}
