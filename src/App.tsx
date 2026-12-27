@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, type AuthUser, type HealthResponse } from './data/apiClient';
+import { apiClient, type AuthUser } from './data/apiClient';
 import { AuthModal } from './ui/AuthModal';
 import { BreedingLab } from './ui/BreedingLab';
 import './App.css';
@@ -7,23 +7,12 @@ import './App.css';
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const authVersionRef = useRef(0);
 
   useEffect(() => {
     let active = true;
     const initialAuthVersion = authVersionRef.current;
-
-    apiClient
-      .health()
-      .then((res) => {
-        if (active) setHealth(res);
-      })
-      .catch(() => {
-        if (active) setHealthError('API offline');
-      });
 
     apiClient
       .me()
@@ -71,18 +60,6 @@ export function App() {
             <h1 className="brand-title">Biomorphs</h1>
             <p className="brand-sub">The Evolutionary Watchmaker</p>
           </div>
-        </div>
-
-        <div className="topbar-status" aria-label="Backend status">
-          <span className={`badge ${health?.ok ? 'is-ok' : healthError ? 'is-err' : ''}`}>
-            Worker: {health ? (health.ok ? 'ready' : 'degraded') : healthError ?? 'checking...'}
-          </span>
-          <span className={`badge ${health?.db === 'connected' ? 'is-ok' : ''}`}>
-            D1: {health ? health.db : '—'}
-          </span>
-          <span className={`badge ${health?.r2 === 'bound' ? 'is-ok' : ''}`}>
-            R2: {health ? health.r2 : '—'}
-          </span>
         </div>
 
         <div className="topbar-actions">
