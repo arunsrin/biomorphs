@@ -60,9 +60,32 @@ In **Cloudflare Dashboard → Workers & Pages → biomorphs → Settings → Bui
 
 ---
 
+## PR Preview Deployments & Staging Isolation
+
+`wrangler.jsonc` enables `preview_urls: true` (serving `https://<branch>-biomorphs.<subdomain>.workers.dev` with automatic `X-Robots-Tag: noindex`) and binds PR previews strictly to **isolated staging resources** so preprod data never mixes with production:
+
+- **Staging D1 Database:** `biomorphs-db-preview` (binding: `biomorphs_db`, ID: `c9509abb-7da4-4663-8998-37b5e17d5bed`)
+- **Staging R2 Bucket:** `biomorphs-assets-preview` (binding: `biomorphs_assets`)
+
+### Applying Migrations to Staging
+```bash
+npm run db:migrate:preview
+```
+*(Runs `wrangler d1 migrations apply biomorphs-db --remote --preview`, which resolves `preview_database_id` in `wrangler.jsonc`. Run both `npm run db:migrate:preview` and `npm run db:migrate:remote` whenever a new SQL migration is added under `migrations/`.)*
+
+> **Safety Note (`wrangler preview` vs. `wrangler versions upload`):** Only `npx wrangler preview` reads the `previews` block for isolated staging bindings. Do **not** configure non-production Workers Builds to run `npx wrangler versions upload` — it ignores `previews` and would bind PR builds to **production** `biomorphs-db` and `biomorphs-assets`.
+
+> **Wrangler `4.177.0` Display Quirks:**
+> - `npx wrangler deploy --dry-run` prints `preview_database_id` (`c9509abb-...`) in the bindings table even though real deploys (`usePreviewIds: false`) bind production `database_id` (`07fb5af0-...`).
+> - `npm run db:migrate:remote` can log `"Executing on preview database biomorphs-db (07fb5af0-...)"` when `preview_database_id` is configured; the UUID in parentheses confirms the actual database targeted.
+
+- `preview_urls: true` takes effect after the first production `npx wrangler deploy` on `main` (or when **Preview** is toggled on under **Workers & Pages → biomorphs → Settings → Domains & Routes → Worker URL**).
+
+---
+
 ## Verification Commands
 
-```powershell
+```bash
 npm run typecheck
 npm run lint
 npm test

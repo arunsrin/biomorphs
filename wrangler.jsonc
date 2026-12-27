@@ -20,14 +20,32 @@
       "binding": "biomorphs_db",
       "database_name": "biomorphs-db",
       "database_id": "07fb5af0-8caf-4732-b474-6e555c930a9f",
+      "preview_database_id": "c9509abb-7da4-4663-8998-37b5e17d5bed",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "biomorphs_assets",
-      "bucket_name": "biomorphs-assets"
+      "bucket_name": "biomorphs-assets",
+      "preview_bucket_name": "biomorphs-assets-preview"
     }
   ],
-  "previews": {}
+  "preview_urls": true,
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "biomorphs_db",
+        "database_name": "biomorphs-db-preview",
+        "database_id": "c9509abb-7da4-4663-8998-37b5e17d5bed",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "biomorphs_assets",
+        "bucket_name": "biomorphs-assets-preview"
+      }
+    ]
+  }
 }
