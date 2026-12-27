@@ -27,6 +27,8 @@ export interface RenderBiomorphOptions {
   scaleOverride?: number;
   /** Whether to draw the bioluminescent ambient halo behind the organism (default true). */
   showGlowAura?: boolean;
+  /** Clear the canvas rect before drawing (default true; set false when compositing onto a shared arena). */
+  clearBeforeDraw?: boolean;
 }
 
 export interface ExportBiomorphPngOptions extends Omit<RenderBiomorphOptions, 'background'> {
@@ -677,7 +679,9 @@ export function drawBiomorph(
   });
 
   ctx.save();
-  ctx.clearRect(0, 0, width, height);
+  if (options.clearBeforeDraw ?? true) {
+    ctx.clearRect(0, 0, width, height);
+  }
   drawBackground(ctx, width, height, options.background ?? 'transparent', genome.glowHue);
 
   const scale =

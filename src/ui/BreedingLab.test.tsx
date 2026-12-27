@@ -287,10 +287,10 @@ describe('BreedingLab', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+      expect(loadGuestLineage()?.ownerUserId).toBe('u1');
     });
     expect(syncSpy).toHaveBeenCalledWith([]);
     expect(screen.getByText(/Loaded Generation 1 from your account/i)).toBeInTheDocument();
-    expect(loadGuestLineage()?.ownerUserId).toBe('u1');
   });
 
   it('isolates account lineages across logout and hides account cache from guests', async () => {
