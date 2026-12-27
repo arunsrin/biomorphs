@@ -4,7 +4,7 @@ This repository contains **Biomorphs: The Evolutionary Watchmaker**, a full-stac
 
 - **Remote Repository:** `git@github.com:arunsrin/biomorphs.git` (public)
 - **Live Domain:** `https://biomorphs.arunsr.in`
-- **Backlog:** GitHub Issues on `arunsrin/biomorphs` (numbered `[<phase>.<slice>]`, labeled `phase-<n>`)
+- **Backlog:** GitHub Issues on `arunsrin/biomorphs` (grouped by phase milestone, numbered `[<phase>.<slice>]`, labeled `phase-<n>`)
 - **Historical Reference (Non-Binding):** `../tools/src/tools/biomorphs` — inspiration only; we are building fresh with cleaner architecture.
 
 ---
@@ -89,13 +89,14 @@ Every feature slice is considered incomplete until all applicable checks pass in
 
 ## 5. Backlog Management (GitHub Issues)
 
-Backlog items live in **GitHub Issues** on `arunsrin/biomorphs`, numbered in title as `[<phase>.<slice>]` (e.g., `[0.1]`, `[1.2]`, `[2.1]`) and labeled `phase-<n>`:
+Backlog items live in **GitHub Issues** on `arunsrin/biomorphs`, grouped by **Phase Milestones** (`Phase 0`–`Phase 5`), numbered in title as `[<phase>.<slice>]` (e.g., `[0.1]`, `[1.2]`, `[2.1]`), and labeled `phase-<n>`:
 
 ```bash
 gh issue list --state open --limit 50 --json number,title,labels \
   --jq 'sort_by(.title) | .[] | "#\(.number) \(.title) [\(.labels | map(.name) | join(","))]"'
+gh issue list --label phase-1 --state open
 gh issue view <number>
-gh issue create --title "[<phase>.<slice>] <Task title>" --label "phase-<n>" --body "<Acceptance criteria>"
+gh issue create --title "[<phase>.<slice>] <Task title>" --milestone "Phase <n>: ..." --label "phase-<n>" --body "<Acceptance criteria>"
 ```
 
 When picking up work, always select the **earliest open numbered issue** (lowest `[<phase>.<slice>]` number) that is not already covered by an open PR, and include `Closes #<number>` in the PR body so it auto-closes on merge.
