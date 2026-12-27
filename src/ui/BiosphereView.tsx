@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   APEX_FITNESS_THRESHOLD,
   APEX_SURVIVAL_SECONDS,
@@ -71,6 +77,25 @@ function barTone(ratio: number): string {
   return 'is-high';
 }
 
+function isInteractiveOrEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    target.isContentEditable
+  );
+}
+
+function isEditableOnly(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
 export function BiosphereView({
   genome,
   ecosystem,
@@ -80,21 +105,34 @@ export function BiosphereView({
 }: BiosphereViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const tryAgainBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   const seedRef = useRef<number>(initialSeed);
-  const simRef = useRef<BiosphereState>(
-    createBiosphere({ genome, ecosystem, seed: initialSeed }),
-  );
+  const simRef = useRef<BiosphereState | null>(null);
+  const propsKeyRef = useRef<string | null>(null);
   const pausedRef = useRef(false);
   const speedRef = useRef<SimulationSpeed>(1);
-  const draggingRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
+
+  const initKey = `${initialSeed}:${ecosystem.terrain}:${ecosystem.climate}:${ecosystem.threat}:${generation}`;
+  if (simRef.current === null || propsKeyRef.current !== initKey) {
+    // Only allocate a fresh biosphere when uninitialized or when launch props actually change.
+    seedRef.current = initialSeed;
+    simRef.current = createBiosphere({ genome, ecosystem, seed: initialSeed });
+    propsKeyRef.current = initKey;
+  }
 
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<SimulationSpeed>(1);
-  const [hud, setHud] = useState<HudSnapshot>(() => toHudSnapshot(simRef.current));
+  const [hud, setHud] = useState<HudSnapshot>(() => toHudSnapshot(simRef.current!));
 
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const sim = simRef.current;
+    if (!canvas || !sim) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -102,7 +140,7 @@ export function BiosphereView({
     const width = canvas.width / dpr;
     const height = canvas.height / dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawBiosphereFrame(ctx, width, height, simRef.current);
+    drawBiosphereFrame(ctx, width, height, sim);
   }, []);
 
   const syncCanvasSize = useCallback(() => {
@@ -132,6 +170,7 @@ export function BiosphereView({
   }, [genome, ecosystem, renderCanvas]);
 
   const togglePause = useCallback(() => {
+    if (simRef.current?.status === 'extinct') return;
     setPaused((prev) => {
       const next = !prev;
       pausedRef.current = next;
@@ -140,19 +179,62 @@ export function BiosphereView({
   }, []);
 
   const changeSpeed = useCallback((nextSpeed: SimulationSpeed) => {
+    if (simRef.current?.status === 'extinct') return;
     speedRef.current = nextSpeed;
     setSpeed(nextSpeed);
   }, []);
 
-  // Re-initialize only when specimen/biome props change.
+  // Capture trigger focus on mount, focus the arena Back control, and restore on exit.
   useEffect(() => {
-    seedRef.current = initialSeed;
-    simRef.current = createBiosphere({ genome, ecosystem, seed: initialSeed });
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    backBtnRef.current?.focus();
+    return () => {
+      previousFocusRef.current?.focus();
+    };
+  }, []);
+
+  // Sync HUD & reset pause when launched with a different specimen/biome.
+  const syncedKeyRef = useRef<string>(initKey);
+  useEffect(() => {
+    if (syncedKeyRef.current === initKey) return;
+    syncedKeyRef.current = initKey;
     pausedRef.current = false;
     setPaused(false);
-    setHud(toHudSnapshot(simRef.current));
+    if (simRef.current) {
+      setHud(toHudSnapshot(simRef.current));
+    }
     renderCanvas();
-  }, [genome, ecosystem, initialSeed, renderCanvas]);
+  }, [initKey, renderCanvas]);
+
+  // Focus & trap Tab inside the Extinction Debrief dialog when open.
+  const isExtinct = hud.status === 'extinct' && hud.debrief !== null;
+  useEffect(() => {
+    if (!isExtinct) return;
+    tryAgainBtnRef.current?.focus();
+
+    const handleTrapKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleTrapKey);
+    return () => window.removeEventListener('keydown', handleTrapKey);
+  }, [isExtinct]);
 
   // Responsive canvas sizing via ResizeObserver + fallback window resize.
   useEffect(() => {
@@ -173,30 +255,33 @@ export function BiosphereView({
     let lastTs = performance.now();
     let accumulator = 0;
     let lastHudSync = lastTs;
-    let lastStatus = simRef.current.status;
+    let lastStatus = simRef.current?.status ?? 'running';
 
     const tick = (now: number) => {
       const frameDt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
-      if (!pausedRef.current) {
+      const sim = simRef.current;
+      if (sim && !pausedRef.current) {
         accumulator += frameDt * speedRef.current;
         let steps = 0;
+        let nextSim = sim;
         while (accumulator >= FIXED_DT && steps < 12) {
-          simRef.current = stepBiosphere(simRef.current, FIXED_DT);
+          nextSim = stepBiosphere(nextSim, FIXED_DT);
           accumulator -= FIXED_DT;
           steps += 1;
         }
         if (steps >= 12) accumulator = 0;
-      }
+        simRef.current = nextSim;
 
-      renderCanvas();
+        renderCanvas();
 
-      const statusChanged = simRef.current.status !== lastStatus;
-      if (statusChanged || now - lastHudSync >= HUD_SYNC_INTERVAL_MS) {
-        lastStatus = simRef.current.status;
-        lastHudSync = now;
-        setHud(toHudSnapshot(simRef.current));
+        const statusChanged = nextSim.status !== lastStatus;
+        if (statusChanged || now - lastHudSync >= HUD_SYNC_INTERVAL_MS) {
+          lastStatus = nextSim.status;
+          lastHudSync = now;
+          setHud(toHudSnapshot(nextSim));
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -206,22 +291,25 @@ export function BiosphereView({
     return () => window.cancelAnimationFrame(rafId);
   }, [renderCanvas]);
 
-  // Keyboard shortcuts: Space (pause/resume), 1/2/3 (speed), Escape (back to lab).
+  // Keyboard shortcuts: Escape (back), Space (pause/resume outside controls), 1/2/3 (speed while active).
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onBackToLab();
-      } else if (event.key === ' ' && simRef.current.status !== 'extinct') {
+        return;
+      }
+      if (simRef.current?.status === 'extinct') return;
+
+      if (event.key === ' ') {
+        if (isInteractiveOrEditable(event.target)) return;
         event.preventDefault();
         togglePause();
-      } else if (event.key === '1') {
-        changeSpeed(1);
-      } else if (event.key === '2') {
-        changeSpeed(2);
-      } else if (event.key === '3') {
-        changeSpeed(3);
+      } else if (!isEditableOnly(event.target)) {
+        if (event.key === '1') changeSpeed(1);
+        else if (event.key === '2') changeSpeed(2);
+        else if (event.key === '3') changeSpeed(3);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -231,28 +319,44 @@ export function BiosphereView({
   const applySteeringPointer = useCallback(
     (clientX: number, clientY: number) => {
       const canvas = canvasRef.current;
-      if (!canvas || simRef.current.status === 'extinct') return;
+      const sim = simRef.current;
+      if (!canvas || !sim || sim.status === 'extinct') return;
       const rect = canvas.getBoundingClientRect();
-      const target = screenToWorld(clientX, clientY, rect, simRef.current.bounds);
-      simRef.current = setBiosphereTarget(simRef.current, target);
-      renderCanvas();
+      const target = screenToWorld(clientX, clientY, rect, sim.bounds);
+      simRef.current = setBiosphereTarget(sim, target);
+      if (pausedRef.current) {
+        renderCanvas();
+      }
     },
     [renderCanvas],
   );
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
-    draggingRef.current = true;
+    activePointerIdRef.current = event.pointerId;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events in tests/older browsers may not support capture.
+    }
     applySteeringPointer(event.clientX, event.clientY);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!draggingRef.current) return;
+    if (activePointerIdRef.current !== event.pointerId) return;
     applySteeringPointer(event.clientX, event.clientY);
   };
 
-  const handlePointerUp = () => {
-    draggingRef.current = false;
+  const handlePointerRelease = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== event.pointerId) return;
+    activePointerIdRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore release errors for synthetic pointer events.
+    }
   };
 
   const energyPct = Math.round((hud.energy / Math.max(1, hud.maxEnergy)) * 100);
@@ -273,15 +377,15 @@ export function BiosphereView({
         aria-label="Interactive biosphere arena — click or tap to steer"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={handlePointerUp}
+        onPointerUp={handlePointerRelease}
+        onPointerCancel={handlePointerRelease}
       />
 
       {/* Top Floating HUD */}
       <header className="bio-hud-top">
         <div className="bio-hud-left">
           <button
+            ref={backBtnRef}
             type="button"
             className="btn btn-ghost bio-back-btn"
             onClick={onBackToLab}
@@ -303,6 +407,7 @@ export function BiosphereView({
               <button
                 key={opt}
                 type="button"
+                disabled={isExtinct}
                 aria-pressed={speed === opt}
                 className={`bio-speed-btn ${speed === opt ? 'is-active' : ''}`}
                 onClick={() => changeSpeed(opt)}
@@ -315,7 +420,7 @@ export function BiosphereView({
           <button
             type="button"
             className="btn btn-ghost bio-ctrl-btn"
-            aria-pressed={paused}
+            disabled={isExtinct}
             onClick={togglePause}
           >
             {paused ? 'Resume' : 'Pause'}
@@ -335,7 +440,14 @@ export function BiosphereView({
               <span>Health</span>
               <span>{healthPct}%</span>
             </div>
-            <div className="bio-meter-track" role="progressbar" aria-label="Health" aria-valuenow={healthPct} aria-valuemin={0} aria-valuemax={100}>
+            <div
+              className="bio-meter-track"
+              role="progressbar"
+              aria-label="Health"
+              aria-valuenow={healthPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
                 className={`bio-meter-fill is-health ${barTone(healthPct / 100)}`}
                 style={{ width: `${healthPct}%` }}
@@ -348,7 +460,14 @@ export function BiosphereView({
               <span>Energy</span>
               <span>{energyPct}%</span>
             </div>
-            <div className="bio-meter-track" role="progressbar" aria-label="Energy" aria-valuenow={energyPct} aria-valuemin={0} aria-valuemax={100}>
+            <div
+              className="bio-meter-track"
+              role="progressbar"
+              aria-label="Energy"
+              aria-valuenow={energyPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
                 className={`bio-meter-fill is-energy ${barTone(energyPct / 100)}`}
                 style={{ width: `${energyPct}%` }}
@@ -370,9 +489,16 @@ export function BiosphereView({
           )}
         </div>
 
-        <div className="bio-ticker" aria-label="Biosphere event log" aria-live="polite">
+        <div
+          className="bio-ticker"
+          aria-label="Biosphere event log"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
           {hud.events.length === 0 ? (
-            <p className="bio-hint">Click or tap anywhere to steer · Leave idle for autonomous survival</p>
+            <p className="bio-hint">
+              Click or tap anywhere to steer · Leave idle for autonomous survival
+            </p>
           ) : (
             hud.events.map((evt) => (
               <p key={evt.id} className={`bio-event is-${evt.severity}`}>
@@ -384,9 +510,10 @@ export function BiosphereView({
       </footer>
 
       {/* Extinction Debrief Modal */}
-      {hud.status === 'extinct' && hud.debrief && (
+      {isExtinct && hud.debrief && (
         <div className="bio-modal-backdrop" role="presentation">
           <div
+            ref={dialogRef}
             className="bio-modal"
             role="dialog"
             aria-modal="true"
@@ -437,7 +564,12 @@ export function BiosphereView({
             </p>
 
             <div className="bio-debrief-actions">
-              <button type="button" className="btn btn-primary" onClick={handleRestart}>
+              <button
+                ref={tryAgainBtnRef}
+                type="button"
+                className="btn btn-primary"
+                onClick={handleRestart}
+              >
                 Try Again
               </button>
               <button type="button" className="btn btn-ghost" onClick={onBackToLab}>

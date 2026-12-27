@@ -58,19 +58,54 @@ describe('BiosphereView', () => {
     fireEvent.keyDown(window, { key: '3' });
     expect(speed3).toHaveAttribute('aria-pressed', 'true');
 
-    // Pause / Resume via button and Space
+    // Pause / Resume via button and Space (outside buttons)
     const pauseBtn = screen.getByRole('button', { name: 'Pause' });
     fireEvent.click(pauseBtn);
-    expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+
+    // Space while a button is focused MUST NOT toggle pause
+    const resumeBtn = screen.getByRole('button', { name: 'Resume' });
+    resumeBtn.focus();
+    fireEvent.keyDown(resumeBtn, { key: ' ' });
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+
+    // Space on the arena resumes simulation
     fireEvent.keyDown(window, { key: ' ' });
-    expect(screen.getByRole('button', { name: 'Pause' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
 
     // Escape returns to Breeding Lab
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onBackToLab).toHaveBeenCalledTimes(1);
   });
 
-  it('sets manual steering target on canvas pointer down', () => {
+  it('initializes createBiosphere once and stops stepping while paused', () => {
+    const createSpy = vi.spyOn(domain, 'createBiosphere');
+    const stepSpy = vi.spyOn(domain, 'stepBiosphere');
+    const genome = domain.createGenesisGenome(domain.createSeededRng(15));
+
+    const { unmount } = render(
+      <BiosphereView
+        genome={genome}
+        ecosystem={SWAMP}
+        generation={0}
+        onBackToLab={vi.fn()}
+      />,
+    );
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
+      rafCallback?.(performance.now() + 200);
+      rafCallback?.(performance.now() + 400);
+    });
+    expect(stepSpy).not.toHaveBeenCalled();
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(window.cancelAnimationFrame).toHaveBeenCalled();
+  });
+
+  it('sets manual steering target on primary pointer down/move and ignores right clicks', () => {
     const setTargetSpy = vi.spyOn(domain, 'setBiosphereTarget');
     const genome = domain.createGenesisGenome(domain.createSeededRng(12));
 
@@ -96,14 +131,40 @@ describe('BiosphereView', () => {
       toJSON: () => ({}),
     });
 
-    const ev = new Event('pointerdown', { bubbles: true });
-    Object.assign(ev, { clientX: 600, clientY: 350, button: 0, pointerType: 'mouse' });
-    fireEvent(canvas, ev);
+    // Right click ignored
+    const rightEv = new Event('pointerdown', { bubbles: true });
+    Object.assign(rightEv, { clientX: 200, clientY: 200, button: 2, pointerType: 'mouse', pointerId: 1 });
+    fireEvent(canvas, rightEv);
+    expect(setTargetSpy).not.toHaveBeenCalled();
+
+    // Primary drag updates steering target until matching pointerId releases
+    const downEv = new Event('pointerdown', { bubbles: true });
+    Object.assign(downEv, { clientX: 600, clientY: 350, button: 0, pointerType: 'mouse', pointerId: 7 });
+    fireEvent(canvas, downEv);
     expect(setTargetSpy).toHaveBeenCalledTimes(1);
     expect(setTargetSpy.mock.calls[0]?.[1]).toEqual({ x: 600, y: 350 });
+
+    const moveOther = new Event('pointermove', { bubbles: true });
+    Object.assign(moveOther, { clientX: 100, clientY: 100, pointerId: 9 });
+    fireEvent(canvas, moveOther);
+    expect(setTargetSpy).toHaveBeenCalledTimes(1);
+
+    const moveSame = new Event('pointermove', { bubbles: true });
+    Object.assign(moveSame, { clientX: 720, clientY: 400, pointerId: 7 });
+    fireEvent(canvas, moveSame);
+    expect(setTargetSpy).toHaveBeenCalledTimes(2);
+    expect(setTargetSpy.mock.calls[1]?.[1]).toEqual({ x: 720, y: 400 });
+
+    const upEv = new Event('pointerup', { bubbles: true });
+    Object.assign(upEv, { pointerId: 7 });
+    fireEvent(canvas, upEv);
+    const moveAfterUp = new Event('pointermove', { bubbles: true });
+    Object.assign(moveAfterUp, { clientX: 800, clientY: 450, pointerId: 7 });
+    fireEvent(canvas, moveAfterUp);
+    expect(setTargetSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('shows Extinction Debrief modal when lineage ends and restarts cleanly on Try Again', () => {
+  it('shows Extinction Debrief modal with focus trap, ignores speed shortcuts while extinct, and restarts cleanly', () => {
     const genome = domain.createGenesisGenome(domain.createSeededRng(21));
     const onBackToLab = vi.fn();
 
@@ -158,8 +219,21 @@ describe('BiosphereView', () => {
     expect(screen.getByText('+ Buoyant Grip')).toBeInTheDocument();
     expect(screen.getByText('− Heavy Metabolic Load')).toBeInTheDocument();
 
+    // Focus lands on Try Again and wraps Tab/Shift+Tab inside modal
+    const tryAgainBtn = screen.getByRole('button', { name: 'Try Again' });
+    const returnBtn = screen.getByRole('button', { name: 'Return to Breeding Lab' });
+    expect(tryAgainBtn).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(returnBtn).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(tryAgainBtn).toHaveFocus();
+
+    // Speed shortcuts ignored while extinct
+    fireEvent.keyDown(window, { key: '3' });
+    expect(screen.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
+
     stepSpy.mockRestore();
-    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    fireEvent.click(tryAgainBtn);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

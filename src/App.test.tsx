@@ -114,21 +114,32 @@ describe('App & AuthModal', () => {
     expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
 
-  it('launches Living Biosphere from Breeding Lab, disables lab shortcuts while active, and returns cleanly', async () => {
+  it('launches Living Biosphere from Breeding Lab, marks background inert, preserves lab state, and exits on Escape', async () => {
     render(<App />);
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Enter Biosphere/i }));
-    expect(screen.getByRole('region', { name: 'Living Biosphere simulation' })).toBeInTheDocument();
+    // Advance to Generation 1 before launching Biosphere
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
 
-    // Speed shortcut '2' should activate speed inside Biosphere without breeding in the lab
+    // Launch via B shortcut
+    fireEvent.keyDown(window, { key: 'b' });
+    expect(screen.getByRole('region', { name: 'Living Biosphere simulation' })).toBeInTheDocument();
+    expect(screen.getByText(/Living Biosphere · Gen 1/i)).toBeInTheDocument();
+
+    // Background shell is inert while Biosphere is open
+    const labButton = screen.getByRole('button', { name: /Enter Biosphere/i, hidden: true });
+    expect(labButton.closest('[inert]')).not.toBeNull();
+
+    // Speed shortcut '2' activates inside Biosphere without breeding in the lab
     fireEvent.keyDown(window, { key: '2' });
     expect(screen.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: /← Lab/i }));
+    // Escape exits cleanly and preserves Generation 1
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Living Biosphere simulation' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
 });

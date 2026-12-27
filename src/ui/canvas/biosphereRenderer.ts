@@ -177,7 +177,7 @@ function drawParticles(
   particles: readonly AmbientParticle[],
 ): void {
   for (const pt of particles) {
-    const lifeRatio = pt.life / Math.max(0.01, pt.maxLife);
+    const lifeRatio = Math.min(1, Math.max(0, pt.life / Math.max(0.01, pt.maxLife)));
     const fade = Math.sin(lifeRatio * Math.PI);
     ctx.fillStyle = hsl(pt.hue, 78, 72, pt.alpha * fade);
     ctx.beginPath();

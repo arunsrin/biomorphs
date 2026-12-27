@@ -62,10 +62,14 @@ describe('biosphereRenderer', () => {
     expect(t.offsetX).toBeCloseTo(0, 5);
     expect(t.offsetY).toBeCloseTo(100, 5);
 
-    const rect = { left: 0, top: 0, width: 1200, height: 900 };
-    expect(screenToWorld(600, 450, rect, bounds)).toEqual({ x: 600, y: 350 });
+    const rect = { left: 20, top: 30, width: 1200, height: 900 };
+    expect(screenToWorld(620, 480, rect, bounds)).toEqual({ x: 600, y: 350 });
     expect(screenToWorld(-50, -50, rect, bounds)).toEqual({ x: 0, y: 0 });
     expect(screenToWorld(2000, 2000, rect, bounds)).toEqual({ x: 1200, y: 700 });
+
+    const wide = computeArenaTransform(1800, 700, bounds);
+    expect(wide.offsetX).toBeGreaterThan(0);
+    expect(wide.offsetY).toBeCloseTo(0, 5);
   });
 
   it('draws full biosphere frames across all terrains, climates, threats, target beacon, and apex aura', () => {
@@ -88,8 +92,10 @@ describe('biosphereRenderer', () => {
       drawBiosphereFrame(ctx, 1024, 640, state);
     }
 
-    expect(calls).toContain('save');
-    expect(calls).toContain('restore');
+    const saves = calls.filter((c) => c === 'save').length;
+    const restores = calls.filter((c) => c === 'restore').length;
+    expect(saves).toBeGreaterThan(0);
+    expect(saves).toBe(restores);
     expect(calls).toContain('setLineDash');
     expect(calls).toContain('arc');
     expect(ctx.clearRect).not.toHaveBeenCalled();
