@@ -4,7 +4,7 @@
  */
 
 import { calculateFitness } from '../fitness';
-import { createGenesisGenome, mutateGenome } from '../genetics';
+import { cloneGenome, createGenesisGenome, mutateGenome } from '../genetics';
 import type { Rng } from '../rng';
 import type { BiomorphGenome, EcosystemConfig, HeadApparatusType } from '../types';
 import {
@@ -493,12 +493,21 @@ function buildExtinctionDebrief(
 export function createBiosphere(options: CreateBiosphereOptions): BiosphereState {
   const seed = (options.seed ?? 20261227) >>> 0;
   const box: RngBox = { state: seed };
+  const rawWidth = options.bounds?.width;
+  const rawHeight = options.bounds?.height;
   const bounds: BiosphereBounds = {
-    width: Math.max(320, options.bounds?.width ?? DEFAULT_BIOSPHERE_BOUNDS.width),
-    height: Math.max(240, options.bounds?.height ?? DEFAULT_BIOSPHERE_BOUNDS.height),
+    width:
+      typeof rawWidth === 'number' && Number.isFinite(rawWidth)
+        ? Math.max(320, rawWidth)
+        : DEFAULT_BIOSPHERE_BOUNDS.width,
+    height:
+      typeof rawHeight === 'number' && Number.isFinite(rawHeight)
+        ? Math.max(240, rawHeight)
+        : DEFAULT_BIOSPHERE_BOUNDS.height,
   };
   const ecosystem: EcosystemConfig = { ...options.ecosystem };
-  const fitness = calculateFitness(options.genome, ecosystem);
+  const genome = cloneGenome(options.genome);
+  const fitness = calculateFitness(genome, ecosystem);
 
   const playerStats: PlayerStats = {
     energy: 100,
@@ -510,12 +519,12 @@ export function createBiosphere(options: CreateBiosphereOptions): BiosphereState
     visibilityRisk: fitness.visibilityRisk,
     agility: fitness.agility,
     speed: clamp(92 + fitness.agility * 52, 86, 196),
-    radius: computeBodyRadius(options.genome),
-    bitePower: computeBitePower(options.genome),
-    armor: computeArmor(options.genome),
-    foragingEfficiency: computeForagingEfficiency(options.genome),
+    radius: computeBodyRadius(genome),
+    bitePower: computeBitePower(genome),
+    armor: computeArmor(genome),
+    foragingEfficiency: computeForagingEfficiency(genome),
     sensorRange: clamp(
-      120 + options.genome.eyeCount * 14 + options.genome.antennaLength * 1.4,
+      120 + genome.eyeCount * 14 + genome.antennaLength * 1.4,
       140,
       320,
     ),
@@ -564,7 +573,7 @@ export function createBiosphere(options: CreateBiosphereOptions): BiosphereState
       hurtFlash: 0,
       feedFlash: 0,
       combatCooldown: 0,
-      genome: options.genome,
+      genome,
       fitness,
       stats: playerStats,
     },
@@ -693,7 +702,7 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
     let nearestThreatDist = Infinity;
     for (const pred of state.predators) {
       const d = dist(player.x, player.y, pred.x, pred.y);
-      if (d < Math.min(stats.sensorRange, 190) && d < nearestThreatDist) {
+      if (d < stats.sensorRange && d < nearestThreatDist) {
         nearestThreat = pred;
         nearestThreatDist = d;
       }
@@ -764,7 +773,7 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
     p.phase += dt * 5;
     const dPlayer = dist(p.x, p.y, player.x, player.y);
 
-    if (dPlayer <= stats.radius + p.radius + 2) {
+    if (!deathCause && dPlayer <= stats.radius + p.radius + 2) {
       const gained = computePreyEnergyYield(player.genome, stats.foragingEfficiency, p);
       stats.energy = clamp(stats.energy + gained, 0, stats.maxEnergy);
       player.feedFlash = 1;
@@ -799,13 +808,20 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
     state.prey = state.prey.filter((p) => !eatenPreyIds.has(p.id));
   }
 
-  // 4. Rivals forage & clash.
+  // 4. Rivals forage, starve & clash.
   const defeatedRivalIds = new Set<number>();
   const rivalEatenPreyIds = new Set<number>();
   for (const r of state.rivals) {
     r.phase += dt * 3.8;
     r.cooldown = Math.max(0, r.cooldown - dt);
     r.energy = clamp(r.energy - (0.8 + (100 - r.fitness) * 0.015) * dt, 0, r.maxEnergy);
+    if (r.energy <= 0) {
+      r.health = clamp(r.health - 4.5 * dt, 0, r.maxHealth);
+      if (r.health <= 0) {
+        defeatedRivalIds.add(r.id);
+        continue;
+      }
+    }
 
     // Rival hunts nearest prey not already claimed this tick.
     let targetPrey: PreyEntity | null = null;
@@ -850,11 +866,17 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
       if (playerPower >= rivalPower) {
         const dmg = 26 + stats.bitePower * 18;
         r.health -= dmg;
-        stats.health = clamp(stats.health - Math.max(2, 9 - stats.armor * 6), 0, stats.maxHealth);
+        const recoil = Math.max(2, 9 - stats.armor * 6);
+        stats.health = clamp(stats.health - recoil, 0, stats.maxHealth);
         player.feedFlash = 0.7;
+        if (stats.health <= 0) {
+          deathCause = 'rival-combat';
+        }
         if (r.health <= 0) {
           defeatedRivalIds.add(r.id);
-          stats.energy = clamp(stats.energy + 28, 0, stats.maxEnergy);
+          if (!deathCause) {
+            stats.energy = clamp(stats.energy + 28, 0, stats.maxEnergy);
+          }
           state.counters.rivalsDefeated += 1;
           pushEvent(state, 'rival-defeated', 'Outcompeted a rival lineage (+28 energy)', r.x, r.y, 'good');
         } else {
@@ -880,6 +902,7 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
 
   // 5. Threat predators patrol, detect by visibilityRisk, chase, and clash.
   const slainPredIds = new Set<number>();
+  const clawCount = player.genome.limbPairs.filter((l) => l.tipType === 'claw').length;
   for (const pred of state.predators) {
     pred.phase += dt * 4.5;
     pred.stateTimer = Math.max(0, pred.stateTimer - dt);
@@ -916,22 +939,41 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
       pred.state = 'recover';
       pred.stateTimer = 1.6;
 
-      const playerCombat =
-        stats.fitness * 0.45 + stats.bitePower * 22 + stats.armor * 18 + (stats.energy / stats.maxEnergy) * 12;
-      const predThreat = pred.damage * 2.1 + pred.maxHp * 0.3;
       const armorMitigation = Math.min(0.55, stats.armor * 0.45);
       const label = PREDATOR_KIND_STATS[pred.kind].label;
 
-      if (playerCombat >= predThreat || (stats.bitePower >= 1.15 && stats.fitness >= 68)) {
-        const counterDamage = 28 + stats.bitePower * 22;
+      // Parasite swarms specifically test grooming claws and dorsal serrations.
+      const isParasite = pred.kind === 'parasite';
+      const playerWinsExchange = isParasite
+        ? (player.genome.serrations ? 28 : 0) +
+            clawCount * 18 +
+            stats.fitness * 0.25 +
+            (stats.energy / stats.maxEnergy) * 8 >=
+          42
+        : stats.fitness * 0.45 +
+            stats.bitePower * 22 +
+            stats.armor * 18 +
+            (stats.energy / stats.maxEnergy) * 12 >=
+            pred.damage * 2.1 + pred.maxHp * 0.3 ||
+          (stats.bitePower >= 1.15 && stats.fitness >= 68);
+
+      if (playerWinsExchange) {
+        const counterDamage = isParasite
+          ? 18 + clawCount * 12 + (player.genome.serrations ? 14 : 0)
+          : 28 + stats.bitePower * 22;
         pred.hp -= counterDamage;
         const graze = Math.max(2, Math.round(pred.damage * 0.35 * (1 - armorMitigation)));
         stats.health = clamp(stats.health - graze, 0, stats.maxHealth);
         player.feedFlash = 0.85;
+        if (stats.health <= 0) {
+          deathCause = isParasite ? 'parasites' : 'predation';
+        }
 
         if (pred.hp <= 0) {
           slainPredIds.add(pred.id);
-          stats.energy = clamp(stats.energy + 36, 0, stats.maxEnergy);
+          if (!deathCause) {
+            stats.energy = clamp(stats.energy + 36, 0, stats.maxEnergy);
+          }
           state.counters.predatorsRepelled += 1;
           pushEvent(state, 'predator-slain', `Slayed ${label}! (+36 energy)`, pred.x, pred.y, 'good');
         } else {
@@ -945,7 +987,7 @@ export function stepBiosphere(prevState: BiosphereState, rawDt: number): Biosphe
         state.counters.predatorHits += 1;
         pushEvent(state, 'predator-hit', `${label} struck (-${dmg} HP)`, pred.x, pred.y, 'critical');
         if (stats.health <= 0) {
-          deathCause = pred.kind === 'parasite' ? 'parasites' : 'predation';
+          deathCause = isParasite ? 'parasites' : 'predation';
         }
       }
     }

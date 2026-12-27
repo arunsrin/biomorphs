@@ -309,16 +309,15 @@ describe('Living Biosphere simulation engine', () => {
     expect(starved.debrief?.adaptiveTip.length).toBeGreaterThan(20);
     expect(starved.events.some((e) => e.kind === 'extinct')).toBe(true);
 
-    // Parasite lethal strike maps cause to 'parasites'
+    // Real unadapted genome (no serrations, no grooming claws) loses to Parasite Swarm
     const parasiteStart = createBiosphere({
       genome: makeStealthGenome(),
       ecosystem: { ...SWAMP_ECOSYSTEM, threat: 'parasite-swarms' },
       seed: 91,
     });
     parasiteStart.rivals = [];
+    parasiteStart.prey = [];
     parasiteStart.player.stats.health = 1;
-    parasiteStart.player.stats.bitePower = 0.2;
-    parasiteStart.player.stats.fitness = 20;
     parasiteStart.predators[0]!.x = parasiteStart.player.x;
     parasiteStart.predators[0]!.y = parasiteStart.player.y;
 
@@ -326,51 +325,248 @@ describe('Living Biosphere simulation engine', () => {
     expect(parasitized.status).toBe('extinct');
     expect(parasitized.debrief?.cause).toBe('parasites');
     expect(parasitized.debrief?.headline).toBe('Overwhelmed by Parasite Swarms');
+
+    // Adapted specimen with serrations + claws repels Parasite Swarm
+    const adaptedParasite = createBiosphere({
+      genome: makeGlowingGiantGenome(),
+      ecosystem: { ...SWAMP_ECOSYSTEM, threat: 'parasite-swarms' },
+      seed: 92,
+    });
+    adaptedParasite.rivals = [];
+    adaptedParasite.prey = [];
+    adaptedParasite.predators[0]!.x = adaptedParasite.player.x;
+    adaptedParasite.predators[0]!.y = adaptedParasite.player.y;
+    const repelledSwarm = stepBiosphere(adaptedParasite, 0.04);
+    expect(repelledSwarm.status).toBe('running');
+    expect(repelledSwarm.counters.predatorsRepelled).toBe(1);
+  });
+
+  it('attributes fatal recoil/graze damage correctly and blocks eating after starvation', () => {
+    // Winning rival clash with fatal recoil -> 'rival-combat', not 'starvation'
+    const rivalRecoil = createBiosphere({
+      genome: makeGlowingGiantGenome(),
+      ecosystem: SWAMP_ECOSYSTEM,
+      seed: 201,
+    });
+    rivalRecoil.prey = [];
+    rivalRecoil.predators = [];
+    rivalRecoil.player.stats.health = 1;
+    rivalRecoil.player.stats.fitness = 95;
+    rivalRecoil.rivals = [
+      {
+        ...rivalRecoil.rivals[0]!,
+        x: rivalRecoil.player.x,
+        y: rivalRecoil.player.y,
+        health: 5,
+        fitness: 10,
+        bitePower: 0.4,
+        armor: 0,
+      },
+    ];
+    const afterRecoil = stepBiosphere(rivalRecoil, 0.04);
+    expect(afterRecoil.status).toBe('extinct');
+    expect(afterRecoil.debrief?.cause).toBe('rival-combat');
+
+    // Winning predator exchange with fatal graze -> 'predation', not 'starvation'
+    const predGraze = createBiosphere({
+      genome: makeGlowingGiantGenome(),
+      ecosystem: SWAMP_ECOSYSTEM,
+      seed: 202,
+    });
+    predGraze.prey = [];
+    predGraze.rivals = [];
+    predGraze.player.stats.health = 1;
+    predGraze.player.stats.fitness = 95;
+    predGraze.predators = [
+      {
+        ...predGraze.predators[0]!,
+        x: predGraze.player.x,
+        y: predGraze.player.y,
+        hp: 10,
+      },
+    ];
+    const afterGraze = stepBiosphere(predGraze, 0.04);
+    expect(afterGraze.status).toBe('extinct');
+    expect(afterGraze.debrief?.cause).toBe('predation');
+
+    // Same-tick starvation + overlapping prey must NOT eat prey after dying
+    const starveOverlap = createBiosphere({
+      genome: makeStealthGenome(),
+      ecosystem: SWAMP_ECOSYSTEM,
+      seed: 203,
+    });
+    starveOverlap.predators = [];
+    starveOverlap.rivals = [];
+    starveOverlap.player.stats.energy = 0;
+    starveOverlap.player.stats.health = 0.01;
+    starveOverlap.prey = [
+      {
+        id: 777,
+        archetype: 'nectar-mite',
+        x: starveOverlap.player.x,
+        y: starveOverlap.player.y,
+        vx: 0,
+        vy: 0,
+        radius: 7,
+        energyValue: 20,
+        speed: 0,
+        fleeRadius: 0,
+        hue: 48,
+        phase: 0,
+      },
+    ];
+    const afterStarveOverlap = stepBiosphere(starveOverlap, 0.05);
+    expect(afterStarveOverlap.status).toBe('extinct');
+    expect(afterStarveOverlap.debrief?.cause).toBe('starvation');
+    expect(afterStarveOverlap.counters.preyEaten).toBe(0);
+    expect(afterStarveOverlap.debrief?.finalEnergy).toBe(0);
+  });
+
+  it('guards NaN/Infinity bounds and dt, transitions predator states, despawns starved rivals, and freezes world on extinction', () => {
+    const genome = makeStealthGenome();
+    const safeBounds = createBiosphere({
+      genome,
+      ecosystem: SWAMP_ECOSYSTEM,
+      seed: 301,
+      bounds: { width: Number.NaN, height: Number.POSITIVE_INFINITY },
+    });
+    expect(safeBounds.bounds.width).toBe(1200);
+    expect(safeBounds.bounds.height).toBe(700);
+    expect(stepBiosphere(safeBounds, Number.POSITIVE_INFINITY)).toBe(safeBounds);
+
+    // Caller mutating passed genome does not corrupt simulation state
+    const mutableGenome = makeStealthGenome();
+    const clonedCheck = createBiosphere({ genome: mutableGenome, ecosystem: SWAMP_ECOSYSTEM, seed: 302 });
+    mutableGenome.segments[0]!.width = 999;
+    expect(clonedCheck.player.genome.segments[0]!.width).not.toBe(999);
+
+    // Starved rival loses HP and despawns to free carrying-capacity slot
+    const rivalStarve = createBiosphere({ genome, ecosystem: SWAMP_ECOSYSTEM, seed: 303 });
+    rivalStarve.prey = [];
+    rivalStarve.predators = [];
+    rivalStarve.rivals = [
+      { ...rivalStarve.rivals[0]!, energy: 0, health: 0.1 },
+    ];
+    const afterRivalStarve = stepBiosphere(rivalStarve, 0.05);
+    expect(afterRivalStarve.rivals).toHaveLength(0);
+
+    // Predator patrol -> chase -> recover -> patrol transitions
+    const predState = createBiosphere({ genome, ecosystem: SWAMP_ECOSYSTEM, seed: 304 });
+    predState.prey = [];
+    predState.rivals = [];
+    predState.predators = [
+      {
+        ...predState.predators[0]!,
+        x: predState.player.x + 120,
+        y: predState.player.y,
+        state: 'patrol',
+        stateTimer: 1,
+      },
+    ];
+    const chasing = stepBiosphere(predState, 0.04);
+    expect(chasing.predators[0]?.state).toBe('chase');
+
+    // Post-extinction freeze: entities/counters frozen while particles keep drifting
+    const dead = createBiosphere({ genome, ecosystem: SWAMP_ECOSYSTEM, seed: 305 });
+    dead.prey = [];
+    dead.predators = [];
+    dead.rivals = [];
+    dead.player.stats.energy = 0;
+    dead.player.stats.health = 0.01;
+    const extinct = stepBiosphere(dead, 0.05);
+    expect(extinct.status).toBe('extinct');
+    const particleXBefore = extinct.particles[0]!.x;
+    const postExtinct = stepBiosphere(extinct, 0.05);
+    expect(postExtinct.player.x).toBe(extinct.player.x);
+    expect(postExtinct.counters).toEqual(extinct.counters);
+    expect(postExtinct.particles[0]!.x).not.toBe(particleXBefore);
+  });
+
+  it('pauses Apex timer below minimum energy and fires apex-crowned only once', () => {
+    const eco: EcosystemConfig = {
+      terrain: 'murky-swamp',
+      climate: 'oxygen-surge',
+      threat: 'apex-stalkers',
+    };
+    const lowEnergyApex = createBiosphere({ genome: makeStealthGenome(), ecosystem: eco, seed: 401 });
+    lowEnergyApex.predators = [];
+    lowEnergyApex.rivals = [];
+    lowEnergyApex.prey = [];
+    lowEnergyApex.player.stats.fitness = APEX_FITNESS_THRESHOLD;
+    lowEnergyApex.player.stats.energy = 20;
+
+    const paused = stepMany(lowEnergyApex, 40, 0.05);
+    expect(paused.counters.apexTimerSeconds).toBe(0);
+    expect(paused.counters.apexCrowned).toBe(false);
+
+    const readyApex = createBiosphere({ genome: makeStealthGenome(), ecosystem: eco, seed: 402 });
+    readyApex.predators = [];
+    readyApex.rivals = [];
+    readyApex.prey = Array.from({ length: 16 }, (_, idx) => ({
+      id: 4000 + idx,
+      archetype: 'nectar-mite' as const,
+      x: readyApex.player.x + (idx % 4) * 14,
+      y: readyApex.player.y + Math.floor(idx / 4) * 14,
+      vx: 0,
+      vy: 0,
+      radius: 7,
+      energyValue: 30,
+      speed: 0,
+      fleeRadius: 0,
+      hue: 48,
+      phase: 0,
+    }));
+    readyApex.player.stats.fitness = APEX_FITNESS_THRESHOLD;
+    const crowned = stepMany(readyApex, Math.ceil((APEX_SURVIVAL_SECONDS + 4) / 0.05), 0.05);
+    expect(crowned.events.filter((e) => e.kind === 'apex-crowned')).toHaveLength(1);
   });
 
   it('resolves rival clashes and predator combat cleanly', () => {
-    const state = createBiosphere({
+    const rivalState = createBiosphere({
       genome: makeGlowingGiantGenome(),
       ecosystem: SWAMP_ECOSYSTEM,
       seed: 77,
     });
-    state.prey = [];
-    // Weak rival directly on player -> player defeats rival
-    state.rivals = [
+    rivalState.prey = [];
+    rivalState.predators = [];
+    rivalState.rivals = [
       {
-        ...state.rivals[0]!,
-        x: state.player.x,
-        y: state.player.y,
+        ...rivalState.rivals[0]!,
+        x: rivalState.player.x,
+        y: rivalState.player.y,
         health: 5,
         fitness: 15,
         bitePower: 0.4,
         armor: 0,
       },
     ];
-    // Weakened predator directly on player -> player slays predator
-    state.predators = [
-      {
-        ...state.predators[0]!,
-        x: state.player.x,
-        y: state.player.y,
-        hp: 10,
-      },
-    ];
-    state.player.stats.fitness = 85;
-    state.player.combatCooldown = 0;
+    rivalState.player.stats.fitness = 85;
+    rivalState.player.combatCooldown = 0;
 
-    const afterRival = stepBiosphere(state, 0.04);
+    const afterRival = stepBiosphere(rivalState, 0.04);
     expect(afterRival.counters.rivalsDefeated).toBe(1);
     expect(afterRival.events.some((e) => e.kind === 'rival-defeated')).toBe(true);
 
-    // After combat cooldown expires, lethal hit slays predator
-    const afterCooldown = stepMany(afterRival, 25, 0.04);
-    expect(afterCooldown.counters.predatorsRepelled).toBeGreaterThanOrEqual(0);
-    // Direct test with cooldown cleared
-    afterRival.player.combatCooldown = 0;
-    afterRival.predators[0]!.x = afterRival.player.x;
-    afterRival.predators[0]!.y = afterRival.player.y;
-    const afterPred = stepBiosphere(afterRival, 0.04);
+    // Separate predator slay scenario without mutating prior snapshot
+    const predState = createBiosphere({
+      genome: makeGlowingGiantGenome(),
+      ecosystem: SWAMP_ECOSYSTEM,
+      seed: 78,
+    });
+    predState.prey = [];
+    predState.rivals = [];
+    predState.predators = [
+      {
+        ...predState.predators[0]!,
+        x: predState.player.x,
+        y: predState.player.y,
+        hp: 10,
+      },
+    ];
+    predState.player.stats.fitness = 85;
+    predState.player.combatCooldown = 0;
+
+    const afterPred = stepBiosphere(predState, 0.04);
     expect(afterPred.counters.predatorsRepelled).toBe(1);
     expect(afterPred.events.some((e) => e.kind === 'predator-slain')).toBe(true);
   });

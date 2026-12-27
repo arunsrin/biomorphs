@@ -180,6 +180,7 @@ export interface CarryingCapacity {
 export interface BiosphereCounters {
   preyEaten: number;
   rivalsDefeated: number;
+  /** Counts both repelled predators and slain predators. */
   predatorsRepelled: number;
   predatorHits: number;
   starvationSeconds: number;
