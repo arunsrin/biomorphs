@@ -1,12 +1,12 @@
 # Research Study: Dawkins' *Blind Watchmaker* Biomorphs & Evolutionary Biology Fidelity
 
-> **Phase 0 Deliverable** — Refines `SPEC.md`, `docs/DESIGN_DECISIONS.md`, `docs/ROADMAP.md`, and the Todoist backlog (`Biomorphs Android 🧬`).
+> **Phase 0 Deliverable** — Refines `SPEC.md`, `docs/DESIGN_DECISIONS.md`, `docs/ROADMAP.md`, and the Todoist backlog (`Biomorphs 🧬`).
 
 ---
 
 ## 1. Purpose
 
-Our web prototype (`../tools/src/tools/biomorphs`) is already fun and visually expressive, but to evolve it into a truly **semi-educational, biologically faithful, and deeply replayable** Android experience, we need to ground its mechanics in both:
+Our earlier web prototype (`../tools/src/tools/biomorphs`) is already fun and visually expressive, but to evolve it into a truly **semi-educational, biologically faithful, and deeply replayable** web experience, we need to ground its mechanics in both:
 1. **Richard Dawkins' original *The Blind Watchmaker* (1986) / *Climbing Mount Improbable* (1996) vision**, and
 2. **Core evolutionary biology principles** (blind variation, cumulative selection, evo-devo embryology, constraints, pleiotropy, genetic drift, and adaptive landscapes).
 
@@ -16,7 +16,7 @@ Our web prototype (`../tools/src/tools/biomorphs`) is already fun and visually e
 
 ### 2.1 Single-Step Chance vs. Cumulative Selection ("Mount Improbable")
 - **Core thesis:** Complex functional design (eyes, wings, arthropods) is astronomically improbable via *single-step* random assembly ("tornado in a junkyard"), yet readily reachable by **cumulative selection**—retaining small beneficial improvements and mutating from the new baseline generation after generation.
-- **Implication for Biomorphs Android:** Players should *feel* the difference between single-step luck (spawning a fresh Gen 0 organism) and cumulative climbing (visualizing the fitness trajectory from Gen 0 to Gen 20 as an elevation path up *Mount Improbable*).
+- **Implication for Biomorphs:** Players should *feel* the difference between single-step luck (spawning a fresh Gen 0 organism) and cumulative climbing (visualizing the fitness trajectory from Gen 0 to Gen 20 as an elevation path up *Mount Improbable*).
 
 ### 2.2 Genes as an Embryological *Recipe*, Not a Blueprint
 - In Dawkins' original 9-gene Pascal/Mac program:
@@ -38,7 +38,7 @@ Our web prototype (`../tools/src/tools/biomorphs`) is already fun and visually e
 
 ## 3. Audit of Our Web v1 Prototype vs. Evolutionary Fidelity
 
-| Dimension | Web v1 Current State (`../tools/.../biomorphs`) | Gap / Opportunity for Android |
+| Dimension | Web v1 Prototype (`../tools/.../biomorphs`) | Gap / Opportunity for Biomorphs |
 | :--- | :--- | :--- |
 | **Mutation Blindness** | `mutateGenome` mutates randomly without reading `ecosystem`. | **Preserve strictly!** Add explicit UI/Field Note transparency showing that mutations are *blind* (random, often neutral or harmful), while selection is non-random. |
 | **Blueprint vs. Recipe** | Genes are mostly independent per-segment/limb fields (`segments[i]`, `limbPairs[i]`). | Add **Arthromorph developmental gradient genes** (`allometricGradient`, `segmentationRule`, `symmetryMode`) so single-gene pleiotropy & organic proportions emerge naturally—while keeping v1 DNA import/export compatible. |

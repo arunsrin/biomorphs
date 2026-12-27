@@ -1,111 +1,102 @@
 # Design Decisions & Architecture Decision Records (ADRs)
 
-This document captures key architectural choices, rationale, and open questions for iterative refinement.
+This document captures key architectural choices, rationale, and trade-offs for **Biomorphs** (Web + Cloudflare).
 
 ---
 
-## ADR-001: Native Kotlin + Jetpack Compose vs. Cross-Platform (React Native / Capacitor / Flutter)
+## ADR-001: Web App (React 19 + TypeScript + Vite) vs. Native Android
 
-- **Decision:** Build natively in **Kotlin + Jetpack Compose** with Compose `Canvas`.
+- **Decision:** Pivot from native Kotlin/Android to a fresh **React 19 + TypeScript + Vite** web application with HTML5 Canvas 2D.
 - **Rationale:**
-  - The core app relies on continuous 60fps procedural vector/particle rendering (`drawBiomorph`, `drawBiosphere`), custom touch steering, haptics, MediaStore image sharing, and later Google Play Billing + Play Games Services.
-  - Wrapping the existing React app in Capacitor/WebView would feel like a web wrapper, struggle with native haptics/billing/background terrarium ergonomics, and miss out on clean Kotlin domain modeling.
-  - Compose `Canvas` maps cleanly from HTML5 Canvas 2D primitives (`Path`, `drawOval`, `drawCircle`, `quadraticBezierTo`, radial gradients, `BlendMode`).
-  - Integrates directly with `android` CLI tooling (`android create`, `android run`, `android layout`, `android screen`).
-- **Trade-off:** Requires porting the TypeScript engine (~2,400 LOC across `biomorphEngine.ts` + `ecosystemEngine.ts`) to Kotlin, which also gives us a chance to decouple and clean up the engine with strong types and deterministic RNG.
+  - Eliminates Android SDK/Gradle/emulator/Play Console friction, especially on Windows 11 ARM64.
+  - Instant cross-platform reach (desktop, tablet, phone) via a single URL (`https://biomorphs.arunsr.in`).
+  - Canvas 2D delivers smooth 60fps procedural rendering with trivial PNG export (`canvas.toBlob()`).
+- **Trade-off:** No native Play Billing or system-level haptics on iOS Safari; mitigated by Web Audio API chimes, Vibration API fallback where supported, and future web payment options if ever needed.
 
 ---
 
-## ADR-002: Pure-Kotlin Platform-Agnostic Domain Core
+## ADR-002: Fresh Clean Architecture (Reference-Only Web Prototype)
 
-- **Decision:** Keep `domain/genetics`, `domain/fitness`, and `domain/ecosystem` free of `android.*` and `androidx.compose.*` imports.
+- **Decision:** Build the codebase fresh in this repository rather than copying `../tools/src/tools/biomorphs` verbatim.
 - **Rationale:**
-  - Enables fast JVM unit testing (`./gradlew testDebugUnitTest`) without Robolectric or emulator overhead.
-  - Enforces clean separation between simulation math/state and rendering (`ui/canvas`).
-  - Makes future extensions (e.g., running headless ecosystem simulations for balancing or daily challenge validation) trivial.
+  - Keeps us free from early prototype constraints and lets us design clean domain boundaries, versioned schemas, and D1/R2 sync from day one.
+  - The prototype remains a handy reference for visual inspiration and evolutionary mechanics.
 
 ---
 
-## ADR-003: Cross-Platform Genome Compatibility (Web v1 Interop)
+## ADR-003: Pure-TypeScript Shared Domain Core
 
-- **Decision:** Keep the JSON + UTF-8 Base64 DNA string format backward-compatible with `tools.arunsr.in/biomorphs` (`BiomorphGenome` v1 fields), while supporting optional additive fields (`schemaVersion`, `cosmeticGene`, `lineageParentId`) with sensible defaults.
+- **Decision:** Keep `src/domain/` (`genetics`, `fitness`, `ecosystem`, `daily`) free of React, DOM, and Cloudflare Workers imports.
 - **Rationale:**
-  - Users can paste a creature DNA string exported from the web app directly into Android (and vice versa for core v1 fields).
-  - Purely additive optional fields avoid breaking forward/backward compatibility as Android adds richer genetics.
+  - Enables fast deterministic unit testing in Vitest without browser or DOM mocks.
+  - Allows sharing exact validation/fitness/seed logic between the browser client and the Cloudflare Worker API.
 
 ---
 
-## ADR-004: Local-First Engagement & Deferred Auth
+## ADR-004: Modular CSS + Custom Properties (No Tailwind, No PWA)
 
-- **Decision:** Ship the core loop, Daily Biome Expedition, Streaks, and Cryo-Vault **without** requiring account creation or login on first launch. Introduce optional Google Play Games Services sign-in only in a later milestone for cloud backup and leaderboards.
+- **Decision:** Use modular CSS files and CSS custom properties (`src/styles/`) instead of Tailwind CSS, and omit PWA/service-worker scaffolding.
 - **Rationale:**
-  - Forced login screens kill retention in casual/educational sandbox apps.
-  - Daily challenges can be generated deterministically from `LocalDate` + a seeded PRNG locally, guaranteeing offline reliability while ensuring every user gets the same Daily Biome on a given calendar day.
-  - When optional sign-in is added later, Room data merges cleanly upward.
+  - Cleaner JSX, zero utility-framework dependency, easy theming around the Canvas arena, and aligns with the author's existing web preferences.
+  - Omitting PWA avoids service-worker cache-invalidation bugs during rapid iteration.
 
 ---
 
-## ADR-005: Ethical Soft Monetization (Cosmetic-Only One-Time Unlock)
+## ADR-005: Cloudflare Workers with Static Assets + Hono + Plain Typed SQL
 
-- **Decision:** Defer monetization to a later milestone, implemented via a single non-consumable IAP (`EntitlementRepository` seam defined early, backed by `FreeOnlyEntitlementRepository` until Play Billing is wired). Paid unlocks are strictly cosmetic (visual shaders, particle trails, metallic/crystalline skins, collector backdrops, poster framing).
+- **Decision:** Deploy both the Vite SPA and `/api/*` backend inside a single **Cloudflare Worker with Static Assets** (`wrangler.jsonc`), using **Hono** for routing and **plain typed SQL** against **Cloudflare D1** plus **Cloudflare R2** for binary specimen assets.
 - **Rationale:**
-  - Preserves educational integrity: fitness scores, survival odds, and daily challenge fairness never depend on paying.
-  - Avoids ad clutter, loot boxes, or stamina timers that contradict the calm, curious "Watchmaker" vibe.
-  - Designing the `CosmeticStyle` render layer separately from `BiomorphGenome` early prevents painful refactoring later.
+  - Single repo, single deploy, generous free tier (unlimited static asset requests, 100k Worker requests/day, D1 5 GB / 5M reads/day, R2 10 GB/mo with zero egress).
+  - Hono is tiny, TypeScript-native, and built for Workers.
+  - Plain SQL migrations keep D1 queries transparent, fast, and free of ORM build/bundle overhead.
 
 ---
 
-## ADR-006: Windows 11 ARM64 Tooling & Device Verification Strategy
+## ADR-006: Guest-First Play + Local Accounts (Extensible Auth Schema)
 
-- **Decision:** Build natively on Windows 11 ARM64 using `android` CLI + Microsoft OpenJDK 21 + Android SDK (API 35), and verify visually on a **physical Android phone via `adb`** (USB or Wireless Debugging `adb pair` / `adb connect`), keeping `android device remote` as an optional fallback.
+- **Decision:** Make `https://biomorphs.arunsr.in` publicly accessible with immediate guest play (browser-local state). Provide **local accounts** (username + password + one-time hashed recovery code) backed by D1 sessions (`HttpOnly; Secure; SameSite=Lax` cookie) instead of requiring Google OAuth setup upfront.
 - **Rationale:**
-  - JDK 21, Gradle, Kotlin, `platform-tools` (`adb`), `cmdline-tools`, `build-tools/35.0.1`, and `platforms/android-35` all install and run cleanly on Windows 11 ARM64.
-  - Google's official SDK repository currently does not distribute a `windows_arm64` `emulator` binary (`android sdk install emulator` ignores the missing host archive).
-  - `android device remote` requires Google Cloud login (`android auth login`) and a configured Cloud project with Device Streaming enabled, whereas a physical Android phone via `adb` requires zero cloud setup and tests real touch + 60fps Canvas performance directly.
+  - Zero third-party console setup (no Google Cloud project, consent screen, or OAuth secrets).
+  - Uses native Web Crypto (`PBKDF2-SHA256` with per-user random salt, constant-time compare) inside Cloudflare Workers.
+  - Storing credentials in `auth_identities(provider, ...)` preserves a clean seam to add Google OAuth or Passkeys later without rewriting user/data tables.
 
 ---
 
-## ADR-007: Landscape Orientation for Living Biosphere
+## ADR-007: Public Read-Only Share Links (`/s/<slug>`) & R2 Snapshots
 
-- **Decision:** Run the **Living Biosphere** screen in **landscape** orientation (with Breeding Lab remaining portrait-friendly / adaptive).
+- **Decision:** Design `specimens` in D1 from day one with `share_slug`, `is_public`, and `snapshot_r2_key` referencing the `biomorphs-assets` R2 bucket.
 - **Rationale:**
-  - A wide horizontal arena preserves the web sandbox's chase/evasion sightlines, spatial ecology, and HUD legibility without cramming prey, predators, and flora into a narrow vertical strip.
+  - Lets logged-in users toggle any saved species public with zero migration pain later.
+  - R2 serves exported PNG specimen cards and future Open Graph social preview images with zero egress cost.
 
 ---
 
-## ADR-008: 2-Way Breeding Duel Starting Point
+## ADR-008: Responsive Arena & 2-Way Breeding Duel Starting Point
 
-- **Decision:** Start with a **2-way offspring duel** in the Breeding Lab (expandable to an optional N-way Dawkins grid in a later iteration if research/playtesting favors it).
+- **Decision:** Use a responsive viewport for Living Biosphere (wide horizontal sightlines on desktop, adaptive HUD on mobile) and start the Breeding Lab with a **2-way offspring duel** (optionally expandable to an N-way grid later).
 - **Rationale:**
-  - Binary comparison ("Pick Alpha or Beta") keeps decision friction low on mobile phones, makes `+pros`/`-cons` comparisons immediately scannable, and speeds up iteration in Phase 1–2.
+  - Binary comparison ("Pick A or B") lowers cognitive friction and keeps `+pros`/`-cons` comparisons scannable across screen sizes.
 
 ---
 
-## ADR-009: Simple Synthesized Audio + Haptics (with Optional CC0 Assets Later)
+## ADR-009: Synthesized Web Audio + Optional Vibration
 
-- **Decision:** Use lightweight procedural audio synthesis (Android `AudioTrack` / `ToneGenerator`-style soft harmonic chimes) plus tactile haptics (`HapticFeedback`) with a persistent mute toggle. Optionally layer curated CC0 audio packs later if desired.
+- **Decision:** Use lightweight Web Audio API harmonic synthesis (plus `navigator.vibrate` where supported) with a persistent mute toggle.
 - **Rationale:**
-  - Zero binary bloat, works 100% offline, and matches the playful Watchmaker feel without blocking MVP on asset licensing.
-  - Recommended free/CC0 audio sources for future polish: **Kenney.nl** (CC0 UI/Sci-Fi Audio), **Freesound.org** (filtered by CC0 license), and **OpenGameArt.org** (CC0 ambient/chime packs).
+  - Zero binary bloat, instant playback, works without external audio assets.
 
 ---
 
-## ADR-010: Sideloaded APK Distribution First
+## ADR-010: Blind Variation & Developmental Gradient Strategy (Dawkins Fidelity)
 
-- **Decision:** Distribute initial iterations via direct debug/release APK sideloading (`adb install` / `android run`), deferring Google Play Console & Play Billing setup until Phase 5.
+- **Decision:** Enforce that `mutateGenome` never inspects `EcosystemConfig` or fitness targets, model explicit evolutionary trade-offs in fitness/metabolism, and include additive **Arthromorph developmental gradient genes** plus an unlockable **1986 Watchmaker Exhibit** (9-gene recursive tree). See [DAWKINS_EVOLUTION_STUDY.md](./research/DAWKINS_EVOLUTION_STUDY.md).
 - **Rationale:**
-  - Eliminates Play Console review friction while iterating rapidly on core gameplay, educational depth, and daily loop mechanics.
+  - Honors Dawkins' *The Blind Watchmaker* and *Climbing Mount Improbable*: mutations are blind while selection is cumulative and non-random.
 
 ---
 
-## ADR-011: Blind Variation & Developmental Gradient Strategy (Dawkins Fidelity)
+## ADR-011: Ethical Soft Monetization Seam (Deferred)
 
-- **Decision:** Keep `mutateGenome` strictly undirected (zero dependency on `EcosystemConfig`), model explicit evolutionary trade-offs in fitness/metabolism, and layer additive **Arthromorph developmental gradient genes** (`allometricGradient`) + a **"1986 Watchmaker Exhibit"** (9-gene recursive `dx/dy` + `order`) without breaking Web v1 Base64 DNA compatibility. See [DAWKINS_EVOLUTION_STUDY.md](./research/DAWKINS_EVOLUTION_STUDY.md).
+- **Decision:** Keep core gameplay 100% free and ad-free. Defer any monetization behind an `EntitlementRepository` interface defaulting to free-only; any future unlock is strictly cosmetic with zero fitness impact.
 - **Rationale:**
-  - Directly honors Dawkins' *The Blind Watchmaker* and *Climbing Mount Improbable*: mutations are blind while selection is cumulative and non-random; genes act as developmental recipes with pleiotropy and constraints rather than isolated stat sliders.
-
----
-
-## Open Questions (Active Research & Future Iteration)
-
-1. **Play Store Release Readiness (Phase 5):** Exact pricing/framing of the one-time Watchmaker's Vault cosmetic unlock once core daily loop and Cryo-Vault are mature.
+  - Protects educational integrity and keeps the app joyful while iterating on core mechanics.
