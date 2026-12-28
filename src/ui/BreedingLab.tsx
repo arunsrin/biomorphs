@@ -148,6 +148,32 @@ function formatCriticalRollAnnouncement(
   return parts.length > 0 ? ` ${parts.join('. ')}.` : '';
 }
 
+function formatBiomeShiftRollAnnouncement(
+  offspringA: OffspringSlot,
+  offspringB: OffspringSlot,
+  prevEcosystem: EcosystemConfig,
+  nextEcosystem: EcosystemConfig,
+  prevParentScore: number,
+  nextParentScore: number,
+): string {
+  const parts: string[] = [];
+  for (const slot of [offspringA, offspringB]) {
+    if (slot.roll.outcome !== 'critical-leap') continue;
+    const prevCallout = classifyRollCallout(
+      slot.roll,
+      calculateFitness(slot.genome, prevEcosystem).score - prevParentScore,
+    );
+    const nextCallout = classifyRollCallout(
+      slot.roll,
+      calculateFitness(slot.genome, nextEcosystem).score - nextParentScore,
+    );
+    if (nextCallout && prevCallout?.kind !== nextCallout.kind) {
+      parts.push(`Offspring ${slot.id} Natural 6 is now ${nextCallout.label}`);
+    }
+  }
+  return parts.length > 0 ? ` ${parts.join('. ')}.` : '';
+}
+
 const DIE_PIPS: Record<MutationDieFace, readonly (readonly [number, number])[]> = {
   1: [[12, 12]],
   2: [
@@ -684,14 +710,22 @@ export function BreedingLab({
         nextSeed = nextRandomSeed(nextSeed + 17);
         ecosystem = randomEcosystem(createSeededRng(nextSeed));
       }
-      const parentScore = calculateFitness(prev.parent, ecosystem).score;
+      const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
+      const nextParentScore = calculateFitness(prev.parent, ecosystem).score;
       return {
         ...prev,
         ecosystem,
         nextSeed,
         announcement:
           `Biome shifted to ${formatEcosystemTitle(ecosystem)}.` +
-          formatCriticalRollAnnouncement(prev.offspringA, prev.offspringB, ecosystem, parentScore),
+          formatBiomeShiftRollAnnouncement(
+            prev.offspringA,
+            prev.offspringB,
+            prev.ecosystem,
+            ecosystem,
+            prevParentScore,
+            nextParentScore,
+          ),
       };
     });
   }, []);
@@ -742,17 +776,20 @@ export function BreedingLab({
       setExportError(null);
       setState((prev) => {
         const ecosystem = { ...prev.ecosystem, [axis]: value };
-        const parentScore = calculateFitness(prev.parent, ecosystem).score;
+        const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
+        const nextParentScore = calculateFitness(prev.parent, ecosystem).score;
         return {
           ...prev,
           ecosystem,
           announcement:
             `Biome updated to ${formatEcosystemTitle(ecosystem)}.` +
-            formatCriticalRollAnnouncement(
+            formatBiomeShiftRollAnnouncement(
               prev.offspringA,
               prev.offspringB,
+              prev.ecosystem,
               ecosystem,
-              parentScore,
+              prevParentScore,
+              nextParentScore,
             ),
         };
       });
@@ -1095,7 +1132,7 @@ export function BreedingLab({
                 <span className="section-eyebrow">Candidate {slot.id}</span>
                 <div className="duel-title-row">
                   <h3>Offspring {slot.id}</h3>
-                  <DieBadge roll={slot.roll} />
+                  <DieBadge key={`${rollKey}-${slot.roll.die}`} roll={slot.roll} />
                 </div>
               </div>
               <div className="duel-score-group">

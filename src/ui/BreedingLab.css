@@ -488,8 +488,7 @@
   padding: 0.25rem;
 }
 
-.duel-canvas-wrap > canvas,
-.duel-canvas-wrap > .biomorph-canvas {
+.duel-canvas-wrap > canvas {
   position: relative;
   z-index: 1;
 }
@@ -713,6 +712,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .duel-card {
+    transition: none;
+  }
+
   .die-badge.is-d6,
   .die-badge.is-d1,
   .roll-callout,

@@ -424,6 +424,9 @@ describe('BreedingLab', () => {
     expect(screen.getByText('COPY ERROR')).toBeInTheDocument();
     expect(screen.getByLabelText('Mutation die rolled 6 (Natural 6 — 2× gene leap)')).toBeInTheDocument();
     expect(screen.getByLabelText('Mutation die rolled 1 (Natural 1 — copy error)')).toBeInTheDocument();
+    const bursts = document.querySelectorAll('.duel-burst');
+    expect(bursts).toHaveLength(2);
+    bursts.forEach((b) => expect(b).toHaveAttribute('aria-hidden', 'true'));
 
     // Critical miss card remains fully selectable
     fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
@@ -431,6 +434,7 @@ describe('BreedingLab', () => {
     // Next pair (calls 3 & 4) shows WILD MUTATION (Nat 6 with delta <= 0) and announces it
     expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
     expect(screen.getByText('WILD MUTATION')).toBeInTheDocument();
-    expect(screen.getByText(/Offspring A rolled Natural 6: WILD MUTATION/i)).toBeInTheDocument();
+    const liveRegion = document.querySelector('[aria-live="polite"]');
+    expect(liveRegion?.textContent).toMatch(/Offspring A rolled Natural 6: WILD MUTATION/i);
   });
 });
