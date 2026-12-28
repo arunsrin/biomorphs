@@ -178,3 +178,16 @@ export {
   type ClassicSegment,
   type ClassicTreeGeometry,
 } from './classicBiomorph';
+
+export {
+  CROSSOVER_TRAIT_GROUPS,
+  generateHybridLitter,
+  recombineGenomes,
+  type CrossoverOptions,
+  type CrossoverResult,
+  type CrossoverSource,
+  type CrossoverTraitGroupId,
+  type CrossoverTraitGroupMeta,
+  type InheritanceRecord,
+  type ParentSourceChoice,
+} from './crossover';
