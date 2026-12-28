@@ -18,6 +18,7 @@ export interface DailyExpeditionModalProps {
   streaks: ResearchStreakSummary;
   calendar: readonly StampCalendarDay[];
   isExpeditionActive: boolean;
+  isSignedIn?: boolean;
   syncState: SyncStateLabel;
   onStartExpedition: () => void;
   onClose: () => void;
@@ -36,6 +37,7 @@ export function DailyExpeditionModal({
   streaks,
   calendar,
   isExpeditionActive,
+  isSignedIn = false,
   syncState,
   onStartExpedition,
   onClose,
@@ -157,7 +159,7 @@ export function DailyExpeditionModal({
             </h2>
           </div>
           <div className="daily-header-actions">
-            <span className={`codex-sync-pill is-${syncState}`}>{SYNC_COPY[syncState]}</span>
+            <span className={`daily-sync-pill is-${syncState}`}>{SYNC_COPY[syncState]}</span>
             <button
               ref={closeBtnRef}
               type="button"
@@ -248,8 +250,9 @@ export function DailyExpeditionModal({
             </p>
           ) : leaderboard.length === 0 ? (
             <p className="daily-empty">
-              No completed expeditions posted today yet. Sign in and hit {challenge.targetFitness}+
-              fitness to claim the first stamp on the board!
+              {isSignedIn
+                ? `No completed expeditions posted today yet. Hit ${challenge.targetFitness}+ fitness to claim the first stamp on the board!`
+                : `No completed expeditions posted today yet. Sign in and hit ${challenge.targetFitness}+ fitness to claim the first stamp on the board!`}
             </p>
           ) : (
             <ol className="daily-board-list">

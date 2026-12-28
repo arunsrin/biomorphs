@@ -62,4 +62,73 @@ describe('DailyExpeditionModal', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('tailors empty board copy for signed-in users, handles leaderboard errors, traps focus, and restores focus', async () => {
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValueOnce({
+      dateUtc: '2026-12-28',
+      entries: [],
+    });
+
+    const opener = document.createElement('button');
+    opener.textContent = 'Open Daily';
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const challenge = getDailyChallenge('2026-12-28');
+    const { unmount } = render(
+      <DailyExpeditionModal
+        challenge={challenge}
+        todayRecord={null}
+        streaks={computeResearchStreaks([], challenge.dateUtc)}
+        calendar={buildStampCalendar([], challenge.dateUtc, 14)}
+        isExpeditionActive={false}
+        isSignedIn
+        syncState="synced"
+        onStartExpedition={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hit \d+\+ fitness to claim the first stamp/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Sign in and hit/i)).not.toBeInTheDocument();
+
+    const closeBtn = screen.getByRole('button', { name: /Close Daily Expedition/i });
+    const startBtn = screen.getByRole('button', { name: /Start Daily Expedition/i });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Stray focus outside modal is pulled back inside on Tab
+    opener.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab from first wraps to last; Tab from last wraps to first
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(startBtn);
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockRejectedValueOnce(new Error('offline'));
+    render(
+      <DailyExpeditionModal
+        challenge={challenge}
+        todayRecord={null}
+        streaks={computeResearchStreaks([], challenge.dateUtc)}
+        calendar={buildStampCalendar([], challenge.dateUtc, 14)}
+        isExpeditionActive={false}
+        syncState="error"
+        onStartExpedition={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Leaderboard unavailable right now/i)).toBeInTheDocument();
+    });
+  });
 });

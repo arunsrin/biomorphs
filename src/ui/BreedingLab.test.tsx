@@ -675,4 +675,40 @@ describe('BreedingLab', () => {
     const syncedDates = dailySyncSpy.mock.calls.flatMap((c) => c[0].map((r) => r.dateUtc));
     expect(syncedDates).toContain('2026-12-27');
   });
+
+  it('clears active daily expedition on New Genesis and across UTC midnight rollover', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 28, 23, 59, 0));
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValue({
+      dateUtc: '2026-12-28',
+      entries: [],
+    });
+
+    try {
+      render(<BreedingLab user={null} />);
+
+      // Start Dec 28 expedition
+      fireEvent.keyDown(window, { key: 'd' });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Start Daily Expedition/i }));
+      expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+      // New Genesis immediately clears the active expedition badge
+      fireEvent.click(screen.getByRole('button', { name: /New Genesis/i }));
+      expect(screen.queryByText(/Daily Goal \d+\+/i)).not.toBeInTheDocument();
+
+      // Restart Dec 28 expedition, then advance past UTC midnight to Dec 29
+      fireEvent.keyDown(window, { key: 'd' });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Start Daily Expedition/i }));
+      expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+      vi.setSystemTime(Date.UTC(2026, 11, 29, 0, 2, 0));
+      // Selecting an offspring triggers re-render on Dec 29; Dec 28's run must NOT credit Dec 29
+      fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+      expect(screen.queryByText(/Daily Goal \d+\+/i)).not.toBeInTheDocument();
+      const saved = loadDailySnapshot();
+      expect(saved?.records.some((r) => r.dateUtc === '2026-12-29')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

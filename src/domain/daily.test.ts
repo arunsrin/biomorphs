@@ -13,6 +13,8 @@ import {
 describe('daily biome expedition domain logic (Slice 3.3)', () => {
   it('validates real UTC calendar dates and shifts across month/year boundaries', () => {
     expect(isValidUtcDateKey('2026-12-28')).toBe(true);
+    expect(isValidUtcDateKey('2024-02-29')).toBe(true);
+    expect(isValidUtcDateKey('2026-02-29')).toBe(false);
     expect(isValidUtcDateKey('2026-02-31')).toBe(false);
     expect(isValidUtcDateKey('2026-13-01')).toBe(false);
     expect(isValidUtcDateKey('26-12-28')).toBe(false);

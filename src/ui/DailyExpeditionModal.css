@@ -36,6 +36,33 @@
   padding: 4px 10px;
 }
 
+.daily-sync-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.daily-sync-pill.is-synced {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: var(--status-ok-soft);
+  color: var(--status-ok);
+}
+
+.daily-sync-pill.is-syncing {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.daily-sync-pill.is-error {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--status-warn);
+}
+
 .daily-challenge-card {
   padding: 14px 16px;
   border-radius: var(--radius-md);

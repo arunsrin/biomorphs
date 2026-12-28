@@ -652,7 +652,13 @@ app.post('/api/daily/sync', async (c) => {
                WHEN daily_progress.completed_at IS NULL THEN excluded.completed_at
                WHEN excluded.completed_at IS NULL THEN daily_progress.completed_at
                ELSE MIN(daily_progress.completed_at, excluded.completed_at)
-             END`,
+             END
+           WHERE excluded.best_fitness > daily_progress.best_fitness
+              OR (excluded.best_fitness = daily_progress.best_fitness
+                  AND excluded.generations_used < daily_progress.generations_used)
+              OR (excluded.completed_at IS NOT NULL
+                  AND (daily_progress.completed_at IS NULL
+                       OR excluded.completed_at < daily_progress.completed_at))`,
         )
         .bind(
           user.id,

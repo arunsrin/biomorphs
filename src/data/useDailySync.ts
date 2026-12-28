@@ -53,10 +53,12 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
   const [dirty, setDirty] = useState(false);
   const [syncState, setSyncState] = useState<DailySyncStatus>('local');
 
+  const dailyRef = useRef<DailyState>(daily);
   const prevUserIdRef = useRef<string | null>(null);
   const initialSyncDoneRef = useRef<string | null>(null);
   const ackedSignaturesRef = useRef<Map<string, string>>(new Map());
   const failedBatchKeyRef = useRef<string | null>(null);
+  const inFlightBatchKeyRef = useRef<string | null>(null);
   const syncSeqRef = useRef(0);
 
   const recordSignature = (r: DailyProgressRecord) =>
@@ -68,21 +70,27 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
       const clampedGens = Math.min(100_000, Math.max(0, Math.round(generationsUsed)));
       const now = Date.now();
       const meetsGoal = clampedFit >= challenge.targetFitness;
-      let newlyCompleted = false;
+
+      // Compute newlyCompleted synchronously from dailyRef so React 19 queued/StrictMode
+      // state updaters remain strictly pure and callers always get the accurate result.
+      const current = dailyRef.current;
+      const prevToday = current.records.find((r) => r.dateUtc === challenge.dateUtc) ?? null;
+      const newlyCompleted = meetsGoal && (!prevToday || prevToday.completedAt === null);
+
+      const incoming: DailyProgressRecord = {
+        dateUtc: challenge.dateUtc,
+        biomeSeed: challenge.biomeSeed,
+        bestFitness: clampedFit,
+        generationsUsed: clampedGens,
+        completedAt: meetsGoal ? now : null,
+      };
+      const mergedCurrent = mergeDailyRecords(current.records, [incoming]);
+      if (!sameDailyRecordList(current.records, mergedCurrent)) {
+        dailyRef.current = { ...current, records: mergedCurrent };
+      }
 
       setDirty(true);
       setDaily((prev) => {
-        const prevToday = prev.records.find((r) => r.dateUtc === challenge.dateUtc) ?? null;
-        if (meetsGoal && (!prevToday || prevToday.completedAt === null)) {
-          newlyCompleted = true;
-        }
-        const incoming: DailyProgressRecord = {
-          dateUtc: challenge.dateUtc,
-          biomeSeed: challenge.biomeSeed,
-          bestFitness: clampedFit,
-          generationsUsed: clampedGens,
-          completedAt: meetsGoal ? now : null,
-        };
         const merged = mergeDailyRecords(prev.records, [incoming]);
         if (sameDailyRecordList(prev.records, merged)) {
           return prev;
@@ -121,9 +129,12 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
         initialSyncDoneRef.current = null;
         ackedSignaturesRef.current.clear();
         failedBatchKeyRef.current = null;
+        inFlightBatchKeyRef.current = null;
         clearDailySnapshot();
+        const resetState: DailyState = { ownerUserId: null, records: [] };
+        dailyRef.current = resetState;
         setDirty(false);
-        setDaily({ ownerUserId: null, records: [] });
+        setDaily(resetState);
       }
       setSyncState('local');
       return;
@@ -140,9 +151,12 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
       initialSyncDoneRef.current = null;
       ackedSignaturesRef.current.clear();
       failedBatchKeyRef.current = null;
+      inFlightBatchKeyRef.current = null;
       clearDailySnapshot();
+      const switchedState: DailyState = { ownerUserId: currentUserId, records: [] };
+      dailyRef.current = switchedState;
       setDirty(false);
-      setDaily({ ownerUserId: currentUserId, records: [] });
+      setDaily(switchedState);
       setSyncState('syncing');
       return;
     }
@@ -156,6 +170,30 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
       const saved = loadDailySnapshot();
       if (saved && saved.ownerUserId === currentUserId) {
         candidateRecords = mergeDailyRecords(saved.records, candidateRecords);
+        // Immediately hydrate cached same-account records into state/ref so offline
+        // reloads display progress and allow new offline attempts to persist safely.
+        if (
+          daily.ownerUserId !== currentUserId ||
+          !sameDailyRecordList(daily.records, candidateRecords)
+        ) {
+          const hydratedState: DailyState = {
+            ownerUserId: currentUserId,
+            records: candidateRecords,
+          };
+          dailyRef.current = hydratedState;
+          setDaily((prev) => {
+            if (prev.ownerUserId !== null && prev.ownerUserId !== currentUserId) {
+              return prev;
+            }
+            const merged = mergeDailyRecords(saved.records, prev.records);
+            if (prev.ownerUserId === currentUserId && sameDailyRecordList(prev.records, merged)) {
+              return prev;
+            }
+            return { ownerUserId: currentUserId, records: merged };
+          });
+          setSyncState('syncing');
+          return;
+        }
       } else if (saved && saved.ownerUserId !== null && saved.ownerUserId !== currentUserId) {
         clearDailySnapshot();
         candidateRecords = [];
@@ -173,18 +211,20 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
     const batchKey = `${currentUserId}:${isInitialSync ? 'init' : 'delta'}:${unacked
       .map((r) => `${r.dateUtc}:${recordSignature(r)}`)
       .join(',')}`;
-    if (failedBatchKeyRef.current === batchKey) {
+    if (failedBatchKeyRef.current === batchKey || inFlightBatchKeyRef.current === batchKey) {
       return;
     }
 
     let active = true;
     const seq = ++syncSeqRef.current;
+    inFlightBatchKeyRef.current = batchKey;
     setSyncState('syncing');
 
     apiClient
       .syncDaily(unacked)
       .then((res) => {
         if (!active || seq !== syncSeqRef.current) return;
+        inFlightBatchKeyRef.current = null;
         for (const r of unacked) {
           ackedSignaturesRef.current.set(r.dateUtc, recordSignature(r));
         }
@@ -193,6 +233,14 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
         }
         initialSyncDoneRef.current = currentUserId;
         failedBatchKeyRef.current = null;
+        const latestCurrent = dailyRef.current;
+        if (latestCurrent.ownerUserId === null || latestCurrent.ownerUserId === currentUserId) {
+          const mergedRef = mergeDailyRecords(
+            mergeDailyRecords(latestCurrent.records, candidateRecords),
+            res.records,
+          );
+          dailyRef.current = { ownerUserId: currentUserId, records: mergedRef };
+        }
         setDaily((prev) => {
           if (prev.ownerUserId !== null && prev.ownerUserId !== currentUserId) {
             return prev;
@@ -210,12 +258,16 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
       })
       .catch(() => {
         if (!active || seq !== syncSeqRef.current) return;
+        inFlightBatchKeyRef.current = null;
         failedBatchKeyRef.current = batchKey;
         setSyncState('error');
       });
 
     return () => {
       active = false;
+      if (inFlightBatchKeyRef.current === batchKey) {
+        inFlightBatchKeyRef.current = null;
+      }
     };
   }, [user, daily.records, daily.ownerUserId]);
 
@@ -239,14 +291,17 @@ export function useDailySync({ user, todayUtc }: UseDailySyncInput): {
     [completedDates, challenge.dateUtc],
   );
 
-  return {
-    todayKey: challenge.dateUtc,
-    challenge,
-    records: daily.records,
-    todayRecord,
-    streaks,
-    calendar,
-    syncState,
-    recordAttempt,
-  };
+  return useMemo(
+    () => ({
+      todayKey: challenge.dateUtc,
+      challenge,
+      records: daily.records,
+      todayRecord,
+      streaks,
+      calendar,
+      syncState,
+      recordAttempt,
+    }),
+    [challenge, daily.records, todayRecord, streaks, calendar, syncState, recordAttempt],
+  );
 }

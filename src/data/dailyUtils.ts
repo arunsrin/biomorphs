@@ -1,5 +1,9 @@
-import { getDailyChallenge, isValidUtcDateKey } from '../domain';
+import { getDailyChallenge, getUtcDateKey, isValidUtcDateKey } from '../domain';
 import type { DailyProgressRecord } from './dailyTypes';
+
+const MIN_VALID_DATE_UTC = '2020-01-01';
+const CLOCK_SKEW_TOLERANCE_MS = 60_000;
+const DAY_MS = 86_400_000;
 
 export function sanitizeDailyRecord(
   raw: unknown,
@@ -8,6 +12,9 @@ export function sanitizeDailyRecord(
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   if (!isValidUtcDateKey(obj.dateUtc)) return null;
+
+  const todayUtc = getUtcDateKey(nowMs);
+  if (obj.dateUtc < MIN_VALID_DATE_UTC || obj.dateUtc > todayUtc) return null;
 
   const challenge = getDailyChallenge(obj.dateUtc);
   const rawFitness = obj.bestFitness;
@@ -25,8 +32,19 @@ export function sanitizeDailyRecord(
   const generationsUsed = Math.min(100_000, Math.max(0, Math.round(rawGens)));
 
   let completedAt: number | null = null;
-  if (bestFitness >= challenge.targetFitness && typeof obj.completedAt === 'number' && Number.isFinite(obj.completedAt) && obj.completedAt > 0) {
-    completedAt = Math.max(1, Math.min(Math.round(obj.completedAt), nowMs + 86_400_000));
+  if (
+    bestFitness >= challenge.targetFitness &&
+    typeof obj.completedAt === 'number' &&
+    Number.isFinite(obj.completedAt) &&
+    obj.completedAt > 0
+  ) {
+    const [year, month, day] = obj.dateUtc.split('-').map(Number);
+    const dayStartMs = Date.UTC(year!, month! - 1, day!);
+    const dayEndMs = dayStartMs + DAY_MS - 1;
+    const maxAllowedMs = Math.min(dayEndMs, nowMs + CLOCK_SKEW_TOLERANCE_MS);
+    if (maxAllowedMs >= dayStartMs) {
+      completedAt = Math.max(dayStartMs, Math.min(Math.round(obj.completedAt), maxAllowedMs));
+    }
   }
 
   return {
