@@ -1,0 +1,470 @@
+.vault-modal {
+  width: min(860px, 100%);
+  max-height: min(92dvh, 860px);
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vault-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vault-title {
+  margin: 2px 0 0;
+  font-size: 1.25rem;
+  color: var(--text-primary);
+}
+
+.vault-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vault-sync-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.vault-sync-pill.is-synced {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: var(--status-ok-soft);
+  color: var(--status-ok);
+}
+
+.vault-sync-pill.is-syncing {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.vault-sync-pill.is-error {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--status-warn);
+}
+
+.vault-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.vault-tab {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.vault-tab:hover {
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+}
+
+.vault-tab.is-active {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.vault-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vault-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.vault-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+
+.vault-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.vault-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--status-danger);
+}
+
+.vault-notice {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--status-ok);
+}
+
+.vault-empty {
+  margin: 0;
+  padding: 20px 16px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.vault-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.vault-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.vault-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vault-card-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(2, 6, 23, 0.65);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.vault-card-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vault-card-name {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.vault-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.vault-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.vault-card-actions .btn {
+  padding: 5px 8px;
+  font-size: 0.76rem;
+}
+
+.vault-rename-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Biomorph Land (3x3 morphospace grid) */
+.morpho-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.morpho-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.morpho-caption {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.morpho-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.morpho-cell {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
+}
+
+.morpho-cell:hover {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+
+.morpho-cell.is-center {
+  border-color: var(--accent-primary);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.16), rgba(15, 23, 42, 0.9));
+  cursor: default;
+}
+
+.morpho-cell.is-center:hover {
+  transform: none;
+}
+
+.morpho-cell-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.morpho-cell-delta {
+  font-size: 0.68rem;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.morpho-fit-delta {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary);
+}
+
+.morpho-fit-delta.is-up {
+  background: var(--status-ok-soft);
+  color: var(--status-ok);
+}
+
+.morpho-fit-delta.is-down {
+  background: rgba(248, 113, 113, 0.16);
+  color: var(--status-danger);
+}
+
+/* Phylogeny tree */
+.phylo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.phylo-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.phylo-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 290px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(2, 6, 23, 0.72);
+  padding: 10px;
+}
+
+.phylo-svg {
+  display: block;
+}
+
+.phylo-edge {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.35);
+  stroke-width: 2;
+}
+
+.phylo-edge.is-active {
+  stroke: var(--accent-primary);
+  stroke-width: 2.6;
+}
+
+.phylo-node-btn {
+  cursor: pointer;
+}
+
+.phylo-node-circle {
+  fill: var(--bg-elevated);
+  stroke: rgba(148, 163, 184, 0.65);
+  stroke-width: 2;
+}
+
+.phylo-node-circle.is-branch {
+  stroke: var(--status-warn);
+}
+
+.phylo-node-circle.is-ancestor {
+  stroke: var(--accent-primary);
+}
+
+.phylo-node-circle.is-active {
+  fill: var(--accent-primary);
+  stroke: #e0f2fe;
+  stroke-width: 2.5;
+}
+
+.phylo-node-circle.is-selected {
+  stroke: var(--status-ok);
+  stroke-width: 3;
+}
+
+.phylo-node-label {
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.phylo-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.phylo-detail-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phylo-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Terrarium */
+.terrarium-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.terrarium-select {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
+
+.terrarium-frame {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  background: #060d18;
+}
+
+.terrarium-canvas {
+  display: block;
+}
+
+.terrarium-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .vault-modal {
+    padding: 14px;
+  }
+
+  .morpho-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
