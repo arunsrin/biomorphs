@@ -46,15 +46,17 @@ export interface CrossoverResult {
 }
 
 function circularMeanHue(hueA: number, hueB: number): number {
-  const radA = (hueA * Math.PI) / 180;
-  const radB = (hueB * Math.PI) / 180;
+  const safeA = Number.isFinite(hueA) ? ((hueA % 360) + 360) % 360 : 0;
+  const safeB = Number.isFinite(hueB) ? ((hueB % 360) + 360) % 360 : 0;
+  const radA = (safeA * Math.PI) / 180;
+  const radB = (safeB * Math.PI) / 180;
   const sinSum = Math.sin(radA) + Math.sin(radB);
   const cosSum = Math.cos(radA) + Math.cos(radB);
   if (Math.abs(sinSum) < 1e-6 && Math.abs(cosSum) < 1e-6) {
-    return hueA;
+    return Math.round(safeA) % 360;
   }
   const deg = (Math.atan2(sinSum, cosSum) * 180) / Math.PI;
-  return ((deg % 360) + 360) % 360;
+  return Math.round(((deg % 360) + 360) % 360) % 360;
 }
 
 function resolveSource(choice: ParentSourceChoice | undefined, rng: Rng): CrossoverSource {
@@ -68,6 +70,8 @@ function resolveSource(choice: ParentSourceChoice | undefined, rng: Rng): Crosso
 }
 
 function blendSegments(segA: readonly BodySegment[], segB: readonly BodySegment[], rng: Rng): BodySegment[] {
+  if (segA.length === 0) return segB.map((s) => ({ ...s }));
+  if (segB.length === 0) return segA.map((s) => ({ ...s }));
   const count = rng.chance(0.5)
     ? Math.floor((segA.length + segB.length) / 2)
     : Math.ceil((segA.length + segB.length) / 2);
@@ -85,6 +89,8 @@ function blendSegments(segA: readonly BodySegment[], segB: readonly BodySegment[
 }
 
 function blendLimbs(limbsA: readonly LimbPair[], limbsB: readonly LimbPair[], rng: Rng): LimbPair[] {
+  if (limbsA.length === 0) return limbsB.map((l) => ({ ...l }));
+  if (limbsB.length === 0) return limbsA.map((l) => ({ ...l }));
   const count = rng.chance(0.5)
     ? Math.floor((limbsA.length + limbsB.length) / 2)
     : Math.ceil((limbsA.length + limbsB.length) / 2);
@@ -113,8 +119,8 @@ export function recombineGenomes(
   rawParentB: BiomorphGenome,
   options: CrossoverOptions,
 ): CrossoverResult {
-  const parentA = cloneGenome(rawParentA);
-  const parentB = cloneGenome(rawParentB);
+  const parentA = clampGenome(cloneGenome(rawParentA));
+  const parentB = clampGenome(cloneGenome(rawParentB));
   const rng = createSeededRng(options.seed);
   const rules = options.groupRules ?? {};
 

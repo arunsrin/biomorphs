@@ -473,6 +473,9 @@ export function CryoVaultModal({
                           onClick={() => {
                             setActionError(null);
                             setActionNotice(null);
+                            setEditingId(null);
+                            setEditingName('');
+                            setConfirmDeleteId(null);
                             setCrossParentAId(entry.id);
                             setTab('crossover');
                           }}
@@ -864,9 +867,11 @@ export function CryoVaultModal({
               busy={busy}
               onSaveHybrid={async (input) => {
                 setBusy(true);
-                const res = await onSaveEntry(input);
-                setBusy(false);
-                return res;
+                try {
+                  return await onSaveEntry(input);
+                } finally {
+                  setBusy(false);
+                }
               }}
               onLoadHybrid={(genome, biome, label) => {
                 onLoadSpecimen(genome, biome, label);

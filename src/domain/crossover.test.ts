@@ -73,4 +73,39 @@ describe('sexual recombination / crossover genetics (Slice 4.1)', () => {
     expect(litterA).toHaveLength(4);
     expect(litterA.every((item) => item.mutated)).toBe(true);
   });
+
+  it('preserves input immutability, handles hue wrap/antipodal cases, and survives empty/extreme arrays', () => {
+    const snapshotA = structuredClone(parentA);
+    const snapshotB = structuredClone(parentB);
+
+    const wrapHybrid = recombineGenomes(
+      { ...parentA, primaryHue: 359.6, segments: [], limbPairs: [] },
+      { ...parentB, primaryHue: 359.8, secondaryHue: 180 },
+      { seed: 12, groupRules: { body: 'blend', limbs: 'blend', pigment: 'blend' } },
+    );
+    expect(parentA).toEqual(snapshotA);
+    expect(parentB).toEqual(snapshotB);
+    expect(wrapHybrid.genome.primaryHue).toBe(0);
+    expect(wrapHybrid.inheritance.find((r) => r.groupId === 'pigment')?.detail).not.toContain('360°');
+    expect(wrapHybrid.genome.segments.length).toBeGreaterThanOrEqual(2);
+    expect(wrapHybrid.genome.limbPairs.length).toBeGreaterThanOrEqual(1);
+
+    const antipodal = recombineGenomes(
+      { ...parentA, primaryHue: 0 },
+      { ...parentB, primaryHue: 180 },
+      { seed: 5, groupRules: { pigment: 'blend' } },
+    );
+    expect(antipodal.genome.primaryHue).toBe(0);
+
+    const extreme = recombineGenomes(
+      {
+        ...parentA,
+        segments: Array.from({ length: 10 }, () => ({ width: 20, height: 15, yOffset: 0 })),
+      },
+      parentB,
+      { seed: 3, groupRules: { body: 'A' } },
+    );
+    expect(extreme.genome.segments.length).toBeLessThanOrEqual(6);
+    expect(extreme.inheritance.find((r) => r.groupId === 'body')?.detail).toBe('6 segments');
+  });
 });

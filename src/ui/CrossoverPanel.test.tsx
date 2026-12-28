@@ -87,4 +87,35 @@ describe('CrossoverPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load into Lab' }));
     expect(onLoadHybrid).toHaveBeenCalledTimes(1);
   });
+
+  it('works with zero saved specimens, shows subtle drift notice, and surfaces save errors', async () => {
+    const onSaveHybrid = vi.fn().mockResolvedValue({ ok: false, error: 'Storage paused' });
+    const onStatus = vi.fn();
+
+    render(
+      <CrossoverPanel
+        entries={[]}
+        activeGenome={ENTRIES[0]!.genome}
+        activeEcosystem={BIOME}
+        activeGeneration={2}
+        busy={false}
+        onSaveHybrid={onSaveHybrid}
+        onLoadHybrid={vi.fn()}
+        onStatus={onStatus}
+      />,
+    );
+
+    expect(screen.getByLabelText('Choose Parent A')).toHaveValue('__champion__');
+    expect(screen.getByLabelText('Choose Parent B')).toHaveValue('__wild__');
+    expect(screen.getByRole('button', { name: 'New Wild Mate' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Subtle drift'));
+    expect(screen.getByText('+ subtle drift')).toBeInTheDocument();
+    expect(screen.getByText(/Pre-drift inherited traits shown above/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Hybrid to Vault' }));
+    await waitFor(() => expect(onSaveHybrid).toHaveBeenCalledTimes(1));
+    expect(onSaveHybrid.mock.calls[0]![0].parentSpecimenId).toBeNull();
+    expect(onStatus).toHaveBeenLastCalledWith(null, 'Storage paused');
+  });
 });

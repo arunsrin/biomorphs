@@ -104,8 +104,16 @@ export function CrossoverPanel({
   const [seed, setSeed] = useState(2026);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const parentA = candidates.find((c) => c.id === parentAId) ?? candidates[0]!;
-  const parentB = candidates.find((c) => c.id === parentBId) ?? candidates[1] ?? candidates[0]!;
+  const resolvedParentA =
+    candidates.find((c) => c.id === parentAId) ??
+    candidates.find((c) => c.id !== parentBId) ??
+    candidates[0]!;
+  const resolvedParentB =
+    candidates.find((c) => c.id === parentBId) ??
+    candidates.find((c) => c.id !== resolvedParentA.id) ??
+    candidates[0]!;
+  const parentA = resolvedParentA;
+  const parentB = resolvedParentB;
 
   const fitnessA = useMemo(
     () => calculateFitness(parentA.genome, activeEcosystem).score,
@@ -142,13 +150,18 @@ export function CrossoverPanel({
     onStatus(null, null);
     const shortA = parentA.name.split(' ')[0] ?? 'A';
     const shortB = parentB.name.split(' ')[0] ?? 'B';
-    const name = `${shortA} × ${shortB} F1`.slice(0, 60);
+    const name = Array.from(`${shortA} × ${shortB} F1`).slice(0, 60).join('');
+    const parentSpecimenId = !parentA.id.startsWith('__')
+      ? parentA.id
+      : !parentB.id.startsWith('__')
+        ? parentB.id
+        : null;
     const res = await onSaveHybrid({
       name,
       genome: featured.genome,
       biome: activeEcosystem,
       generation: hybridGen,
-      parentSpecimenId: parentA.id.startsWith('__') ? null : parentA.id,
+      parentSpecimenId,
     });
     if (!res.ok) {
       onStatus(null, res.error ?? 'Could not save hybrid.');
@@ -241,7 +254,10 @@ export function CrossoverPanel({
               <input
                 type="checkbox"
                 checked={subtleMutation}
-                onChange={(event) => setSubtleMutation(event.target.checked)}
+                onChange={(event) => {
+                  setSubtleMutation(event.target.checked);
+                  setSelectedIndex(0);
+                }}
               />
               Subtle drift
             </label>
@@ -249,7 +265,10 @@ export function CrossoverPanel({
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() => setWildSeed((s) => s + 31)}
+                onClick={() => {
+                  setWildSeed((s) => s + 31);
+                  setSelectedIndex(0);
+                }}
               >
                 New Wild Mate
               </button>
@@ -327,6 +346,9 @@ export function CrossoverPanel({
             >
               {fitnessVsBest > 0 ? `+${fitnessVsBest}` : fitnessVsBest} vs best parent
             </span>
+            {featured.mutated && (
+              <span className="phys-chip">+ subtle drift</span>
+            )}
           </div>
 
           <div className="cross-inherit-list" aria-label="Trait inheritance preview">
@@ -339,6 +361,11 @@ export function CrossoverPanel({
               );
             })}
           </div>
+          {featured.mutated && (
+            <span className="cross-litter-meta">
+              Pre-drift inherited traits shown above; subtle mutation applied afterward.
+            </span>
+          )}
 
           <div className="cross-featured-actions">
             <button
