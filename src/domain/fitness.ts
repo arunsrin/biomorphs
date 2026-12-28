@@ -8,11 +8,17 @@ export interface FitnessFactor {
   explanation: string;
 }
 
+export const BASE_FITNESS_SCORE = 52;
+
 export interface FitnessEvaluation {
   score: number;
   rawScore: number;
+  /** Top 4 positive modifiers (for compact card chips). */
   pros: FitnessFactor[];
+  /** Top 4 negative modifiers (for compact card chips). */
   cons: FitnessFactor[];
+  /** Complete unsliced list of modifiers whose deltas sum to rawScore - BASE_FITNESS_SCORE. */
+  allFactors: FitnessFactor[];
   /** Relative metabolic upkeep (higher = drains energy faster in Biosphere). */
   metabolicCost: number;
   /** Relative silhouette/glow visibility (higher = easier for sight hunters to spot). */
@@ -390,7 +396,7 @@ export function calculateFitness(
       break;
   }
 
-  const rawScore = 52 + factors.reduce((sum, f) => sum + f.delta, 0);
+  const rawScore = BASE_FITNESS_SCORE + factors.reduce((sum, f) => sum + f.delta, 0);
   const score = Math.round(Math.max(10, Math.min(100, rawScore)));
 
   const pros = factors
@@ -407,6 +413,7 @@ export function calculateFitness(
     rawScore: Math.round(rawScore),
     pros,
     cons,
+    allFactors: factors,
     metabolicCost: Math.round(metabolicCost * 100) / 100,
     visibilityRisk: Math.round(visibilityRisk * 100) / 100,
     agility: Math.round(agility * 100) / 100,

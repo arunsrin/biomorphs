@@ -5,11 +5,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { markFieldNoteSeen } from '../data/fieldNotesStorage';
 import {
   APEX_FITNESS_THRESHOLD,
   APEX_SURVIVAL_SECONDS,
   createBiosphere,
   formatEcosystemTitle,
+  getFieldNote,
   setBiosphereTarget,
   stepBiosphere,
   type BiomorphGenome,
@@ -211,6 +213,7 @@ export function BiosphereView({
   const isExtinct = hud.status === 'extinct' && hud.debrief !== null;
   useEffect(() => {
     if (!isExtinct) return;
+    markFieldNoteSeen('selection-pressure');
     tryAgainBtnRef.current?.focus();
 
     const handleTrapKey = (event: KeyboardEvent) => {
@@ -560,7 +563,8 @@ export function BiosphereView({
             )}
 
             <p className="bio-debrief-tip">
-              <strong>Field Note:</strong> {hud.debrief.adaptiveTip}
+              <strong>Field Note · {getFieldNote('selection-pressure').title}:</strong>{' '}
+              {hud.debrief.adaptiveTip} {getFieldNote('selection-pressure').summary}
             </p>
 
             <div className="bio-debrief-actions">

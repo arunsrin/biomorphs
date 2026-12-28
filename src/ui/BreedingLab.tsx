@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from '../data/apiClient';
+import { loadSeenFieldNoteIds, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import type { LineageNode } from '../data/lineageTypes';
 import {
@@ -17,15 +18,20 @@ import {
   diffGenomes,
   formatEcosystemTitle,
   getClimateMeta,
+  getFieldNote,
   getTerrainMeta,
   getThreatMeta,
   mutateGenomeWithRoll,
   randomEcosystem,
+  selectBiomeShiftFieldNote,
+  selectBreedingFieldNote,
   TERRAINS,
   THREATS,
   TOTAL_BIOME_COMBINATIONS,
+  TOTAL_FIELD_NOTES,
   type BiomorphGenome,
   type EcosystemConfig,
+  type FieldNoteId,
   type FitnessEvaluation,
   type GenomeChange,
   type MutationDieFace,
@@ -34,9 +40,11 @@ import {
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
+import { FieldNoteToast } from './FieldNoteToast';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
 import { ShareImportModal } from './ShareImportModal';
+import { TraitInspectorModal, type InspectorTab } from './TraitInspectorModal';
 import './BreedingLab.css';
 
 export interface BiosphereLaunchConfig {
@@ -318,9 +326,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 interface FactorChipsProps {
   fitness: FitnessEvaluation;
   maxEach?: number;
+  onInspectFactor?: (factorId: string | null) => void;
 }
 
-function FactorChips({ fitness, maxEach = 3 }: FactorChipsProps) {
+function FactorChips({ fitness, maxEach = 3, onInspectFactor }: FactorChipsProps) {
   const shownPros = fitness.pros.slice(0, maxEach);
   const shownCons = fitness.cons.slice(0, maxEach);
   const extraCount =
@@ -332,17 +341,53 @@ function FactorChips({ fitness, maxEach = 3 }: FactorChipsProps) {
 
   return (
     <div className="factor-chips">
-      {shownPros.map((f) => (
-        <span key={f.id} className="factor-chip is-pro" title={f.explanation}>
-          +{f.delta} {f.label}
-        </span>
-      ))}
-      {shownCons.map((f) => (
-        <span key={f.id} className="factor-chip is-con" title={f.explanation}>
-          {f.delta} {f.label}
-        </span>
-      ))}
-      {extraCount > 0 && <span className="factor-chip is-more">+{extraCount} more</span>}
+      {shownPros.map((f) =>
+        onInspectFactor ? (
+          <button
+            key={f.id}
+            type="button"
+            className="factor-chip is-pro"
+            title={`${f.explanation} — Click to inspect`}
+            onClick={() => onInspectFactor(f.id)}
+          >
+            +{f.delta} {f.label}
+          </button>
+        ) : (
+          <span key={f.id} className="factor-chip is-pro" title={f.explanation}>
+            +{f.delta} {f.label}
+          </span>
+        ),
+      )}
+      {shownCons.map((f) =>
+        onInspectFactor ? (
+          <button
+            key={f.id}
+            type="button"
+            className="factor-chip is-con"
+            title={`${f.explanation} — Click to inspect`}
+            onClick={() => onInspectFactor(f.id)}
+          >
+            {f.delta} {f.label}
+          </button>
+        ) : (
+          <span key={f.id} className="factor-chip is-con" title={f.explanation}>
+            {f.delta} {f.label}
+          </span>
+        ),
+      )}
+      {extraCount > 0 &&
+        (onInspectFactor ? (
+          <button
+            type="button"
+            className="factor-chip is-more"
+            aria-label="Inspect all fitness modifiers"
+            onClick={() => onInspectFactor(null)}
+          >
+            +{extraCount} more
+          </button>
+        ) : (
+          <span className="factor-chip is-more">+{extraCount} more</span>
+        ))}
     </div>
   );
 }
@@ -424,6 +469,13 @@ export function BreedingLab({
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncStateLabel>('local');
   const [shareOpen, setShareOpen] = useState(false);
+  const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
+  const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
+  const [inspectorTarget, setInspectorTarget] = useState<{
+    specimen: 'parent' | 'A' | 'B';
+    tab: InspectorTab;
+    factorId: string | null;
+  } | null>(null);
 
   const prevUserIdRef = useRef<string | null>(null);
   const initialSyncDoneRef = useRef<string | null>(null);
@@ -431,6 +483,43 @@ export function BreedingLab({
   const failedBatchKeyRef = useRef<string | null>(null);
   const syncSeqRef = useRef(0);
   const lastImportTokenRef = useRef<number>(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const seenNoteIdsRef = useRef(seenNoteIds);
+  seenNoteIdsRef.current = seenNoteIds;
+
+  const triggerFieldNote = useCallback((noteId: FieldNoteId) => {
+    if (seenNoteIdsRef.current.has(noteId)) return;
+    const next = new Set(seenNoteIdsRef.current);
+    next.add(noteId);
+    seenNoteIdsRef.current = next;
+    saveSeenFieldNoteIds(next);
+    setSeenNoteIds(next);
+    setActiveNoteId(noteId);
+  }, []);
+
+  const openInspector = useCallback(
+    (specimen: 'parent' | 'A' | 'B', tab: InspectorTab = 'why', factorId: string | null = null) => {
+      setInspectorTarget({ specimen, tab, factorId });
+    },
+    [],
+  );
+
+  const handleCloseInspector = useCallback(() => {
+    setInspectorTarget(null);
+  }, []);
+
+  // Refresh discovered notes when returning from the Biosphere overlay (e.g., extinction unlock).
+  useEffect(() => {
+    if (shortcutsDisabled) return;
+    const loaded = loadSeenFieldNoteIds();
+    setSeenNoteIds((prev) => {
+      if (loaded.size === prev.size && Array.from(loaded).every((id) => prev.has(id))) {
+        return prev;
+      }
+      return loaded;
+    });
+  }, [shortcutsDisabled]);
 
   const terrainMeta = useMemo(() => getTerrainMeta(state.ecosystem.terrain), [state.ecosystem.terrain]);
   const climateMeta = useMemo(() => getClimateMeta(state.ecosystem.climate), [state.ecosystem.climate]);
@@ -605,48 +694,77 @@ export function BreedingLab({
     };
   }, [user, state.nodes, state.activeRunId, state.isFreshDefault, state.ownerUserId]);
 
-  const selectOffspring = useCallback((choice: 'A' | 'B') => {
-    setExportStatus(null);
-    setExportError(null);
-    const newNodeId = createNodeId('node');
-    const createdAt = Date.now();
-    setState((prev) => {
-      const chosen = choice === 'A' ? prev.offspringA : prev.offspringB;
-      const nextGen = prev.generation + 1;
-      const nextScore = calculateFitness(chosen.genome, prev.ecosystem).score;
-      const newNode: LineageNode = {
-        id: newNodeId,
-        runId: prev.activeRunId,
-        parentNodeId: prev.activeNodeId,
+  const selectOffspring = useCallback(
+    (choice: 'A' | 'B') => {
+      setExportStatus(null);
+      setExportError(null);
+      const snapshot = stateRef.current;
+      const chosen = choice === 'A' ? snapshot.offspringA : snapshot.offspringB;
+      const nextGen = snapshot.generation + 1;
+      const chosenEval = calculateFitness(chosen.genome, snapshot.ecosystem);
+      const prevParentScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
+      const runPath = getAncestorPath(snapshot.nodes, snapshot.activeNodeId);
+      const startFitness = runPath[0]
+        ? calculateFitness(runPath[0].genome, snapshot.ecosystem).score
+        : prevParentScore;
+      const noteId = selectBreedingFieldNote({
         generation: nextGen,
-        genome: chosen.genome,
-        biome: prev.ecosystem,
-        fitness: nextScore,
-        createdAt,
-      };
-      const { offspringA, offspringB, nextSeed } = breedPair(
-        chosen.genome,
-        prev.intensity,
-        prev.nextSeed,
-      );
+        startFitness,
+        chosenFitness: chosenEval.score,
+        prevParentFitness: prevParentScore,
+        parent: snapshot.parent,
+        child: chosen.genome,
+        chosenRoll: chosen.roll,
+        diff: diffGenomes(snapshot.parent, chosen.genome),
+        fitness: chosenEval,
+        alreadySeenIds: seenNoteIdsRef.current,
+      });
 
-      return {
-        ...prev,
-        generation: nextGen,
-        parent: chosen.genome,
-        parentSeed: chosen.seed,
-        offspringA,
-        offspringB,
-        nextSeed,
-        activeNodeId: newNode.id,
-        nodes: [...prev.nodes, newNode],
-        isFreshDefault: false,
-        announcement:
-          `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).` +
-          formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, nextScore),
-      };
-    });
-  }, []);
+      const newNodeId = createNodeId('node');
+      const createdAt = Date.now();
+      setState((prev) => {
+        const picked = choice === 'A' ? prev.offspringA : prev.offspringB;
+        const gen = prev.generation + 1;
+        const nextScore = calculateFitness(picked.genome, prev.ecosystem).score;
+        const newNode: LineageNode = {
+          id: newNodeId,
+          runId: prev.activeRunId,
+          parentNodeId: prev.activeNodeId,
+          generation: gen,
+          genome: picked.genome,
+          biome: prev.ecosystem,
+          fitness: nextScore,
+          createdAt,
+        };
+        const { offspringA, offspringB, nextSeed } = breedPair(
+          picked.genome,
+          prev.intensity,
+          prev.nextSeed,
+        );
+
+        return {
+          ...prev,
+          generation: gen,
+          parent: picked.genome,
+          parentSeed: picked.seed,
+          offspringA,
+          offspringB,
+          nextSeed,
+          activeNodeId: newNode.id,
+          nodes: [...prev.nodes, newNode],
+          isFreshDefault: false,
+          announcement:
+            `Generation ${gen} selected from Offspring ${choice} (Fitness ${nextScore}).` +
+            formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, nextScore),
+        };
+      });
+
+      if (noteId) {
+        triggerFieldNote(noteId);
+      }
+    },
+    [triggerFieldNote],
+  );
 
   const rewindToNode = useCallback((node: LineageNode) => {
     setExportStatus(null);
@@ -699,17 +817,22 @@ export function BreedingLab({
   const randomizeBiome = useCallback(() => {
     setExportStatus(null);
     setExportError(null);
+    const snapshot = stateRef.current;
+    let nextSeed = nextRandomSeed(snapshot.nextSeed + 79);
+    let ecosystem = randomEcosystem(createSeededRng(nextSeed));
+    if (
+      ecosystem.terrain === snapshot.ecosystem.terrain &&
+      ecosystem.climate === snapshot.ecosystem.climate &&
+      ecosystem.threat === snapshot.ecosystem.threat
+    ) {
+      nextSeed = nextRandomSeed(nextSeed + 17);
+      ecosystem = randomEcosystem(createSeededRng(nextSeed));
+    }
+    const prevScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
+    const nextScore = calculateFitness(snapshot.parent, ecosystem).score;
+    const noteId = selectBiomeShiftFieldNote(prevScore, nextScore, seenNoteIdsRef.current);
+
     setState((prev) => {
-      let nextSeed = nextRandomSeed(prev.nextSeed + 79);
-      let ecosystem = randomEcosystem(createSeededRng(nextSeed));
-      if (
-        ecosystem.terrain === prev.ecosystem.terrain &&
-        ecosystem.climate === prev.ecosystem.climate &&
-        ecosystem.threat === prev.ecosystem.threat
-      ) {
-        nextSeed = nextRandomSeed(nextSeed + 17);
-        ecosystem = randomEcosystem(createSeededRng(nextSeed));
-      }
       const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
       const nextParentScore = calculateFitness(prev.parent, ecosystem).score;
       return {
@@ -728,7 +851,11 @@ export function BreedingLab({
           ),
       };
     });
-  }, []);
+
+    if (noteId) {
+      triggerFieldNote(noteId);
+    }
+  }, [triggerFieldNote]);
 
   const handleNewGenesis = useCallback(() => {
     setExportStatus(null);
@@ -774,6 +901,12 @@ export function BreedingLab({
     <K extends keyof EcosystemConfig>(axis: K, value: EcosystemConfig[K]) => {
       setExportStatus(null);
       setExportError(null);
+      const snapshot = stateRef.current;
+      const nextEcosystem = { ...snapshot.ecosystem, [axis]: value };
+      const prevScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
+      const nextScore = calculateFitness(snapshot.parent, nextEcosystem).score;
+      const noteId = selectBiomeShiftFieldNote(prevScore, nextScore, seenNoteIdsRef.current);
+
       setState((prev) => {
         const ecosystem = { ...prev.ecosystem, [axis]: value };
         const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
@@ -793,8 +926,12 @@ export function BreedingLab({
             ),
         };
       });
+
+      if (noteId) {
+        triggerFieldNote(noteId);
+      }
     },
-    [],
+    [triggerFieldNote],
   );
 
   const handleExportPng = useCallback(async () => {
@@ -873,8 +1010,10 @@ export function BreedingLab({
     onPendingImportConsumed?.(pendingImport.token);
   }, [pendingImport, handleImportGenome, onPendingImportConsumed]);
 
+  const inspectorOpen = inspectorTarget !== null;
+
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -902,6 +1041,12 @@ export function BreedingLab({
       } else if (key === 's') {
         event.preventDefault();
         setShareOpen(true);
+      } else if (key === 'f') {
+        event.preventDefault();
+        openInspector('parent', 'notes');
+      } else if (event.key === '?') {
+        event.preventDefault();
+        openInspector('parent', 'why');
       } else if (key === 'b' && onEnterBiosphere) {
         event.preventDefault();
         onEnterBiosphere({
@@ -917,10 +1062,12 @@ export function BreedingLab({
   }, [
     shortcutsDisabled,
     shareOpen,
+    inspectorOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
     setIntensity,
+    openInspector,
     onEnterBiosphere,
     state.parent,
     state.ecosystem,
@@ -1085,6 +1232,13 @@ export function BreedingLab({
               <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
                 Share DNA <kbd className="key-hint">S</kbd>
               </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => openInspector('parent', 'notes')}
+              >
+                Field Notes ({seenNoteIds.size}/{TOTAL_FIELD_NOTES}) <kbd className="key-hint">F</kbd>
+              </button>
               {onEnterBiosphere && (
                 <button
                   type="button"
@@ -1107,9 +1261,21 @@ export function BreedingLab({
             <span className="phys-chip">Metabolism {parentFitness.metabolicCost.toFixed(1)}</span>
             <span className="phys-chip">Visibility {parentFitness.visibilityRisk.toFixed(1)}</span>
             <span className="phys-chip">Agility {parentFitness.agility.toFixed(1)}</span>
+            <button
+              type="button"
+              className="btn btn-ghost why-btn"
+              onClick={() => openInspector('parent', 'why')}
+              aria-label="Inspect why Active Champion scored this fitness"
+            >
+              Why? <kbd className="key-hint">?</kbd>
+            </button>
           </div>
 
-          <FactorChips fitness={parentFitness} maxEach={3} />
+          <FactorChips
+            fitness={parentFitness}
+            maxEach={3}
+            onInspectFactor={(factorId) => openInspector('parent', 'why', factorId)}
+          />
 
           {exportStatus && <p className="lab-status">{exportStatus}</p>}
           {exportError && (
@@ -1119,6 +1285,18 @@ export function BreedingLab({
           )}
         </div>
       </section>
+
+      {activeNoteId && (
+        <FieldNoteToast
+          note={getFieldNote(activeNoteId)}
+          seenCount={seenNoteIds.size}
+          onDismiss={() => setActiveNoteId(null)}
+          onOpenJournal={() => {
+            setActiveNoteId(null);
+            openInspector('parent', 'notes');
+          }}
+        />
+      )}
 
       {/* 2-Way Offspring Duel */}
       <section className="duel-grid" aria-label="Offspring duel">
@@ -1136,6 +1314,14 @@ export function BreedingLab({
                 </div>
               </div>
               <div className="duel-score-group">
+                <button
+                  type="button"
+                  className="btn btn-ghost why-btn"
+                  onClick={() => openInspector(slot.id, 'why')}
+                  aria-label={`Inspect why Offspring ${slot.id} scored ${fitness.score}`}
+                >
+                  Why?
+                </button>
                 <span className="score-pill is-lg">{fitness.score}</span>
                 <span className={`delta-pill ${deltaTone(delta)}`}>{formatDelta(delta)}</span>
                 {fitness.isApexCandidate && <span className="apex-badge">Apex</span>}
@@ -1171,7 +1357,11 @@ export function BreedingLab({
             </div>
 
             <div className="duel-details">
-              <FactorChips fitness={fitness} maxEach={3} />
+              <FactorChips
+                fitness={fitness}
+                maxEach={3}
+                onInspectFactor={(factorId) => openInspector(slot.id, 'why', factorId)}
+              />
               <div className="diff-section">
                 <span className="diff-heading">Blind mutations vs Gen {state.generation}</span>
                 <DiffChips changes={diff} />
@@ -1215,7 +1405,8 @@ export function BreedingLab({
           <kbd className="key-hint">2</kbd>/<kbd className="key-hint">→</kbd> B ·{' '}
           <kbd className="key-hint">Q</kbd>/<kbd className="key-hint">W</kbd>/
           <kbd className="key-hint">E</kbd> intensity · <kbd className="key-hint">R</kbd> biome ·{' '}
-          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">F</kbd> notes ·{' '}
+          <kbd className="key-hint">?</kbd> why · <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
 
@@ -1228,6 +1419,35 @@ export function BreedingLab({
           onClose={() => setShareOpen(false)}
           onImportGenome={(genome) => handleImportGenome(genome)}
           onRequestAuth={onRequestAuth}
+        />
+      )}
+
+      {inspectorTarget && (
+        <TraitInspectorModal
+          specimenLabel={
+            inspectorTarget.specimen === 'parent'
+              ? `Champion Gen ${state.generation}`
+              : `Offspring ${inspectorTarget.specimen}`
+          }
+          genome={
+            inspectorTarget.specimen === 'parent'
+              ? state.parent
+              : inspectorTarget.specimen === 'A'
+                ? state.offspringA.genome
+                : state.offspringB.genome
+          }
+          ecosystem={state.ecosystem}
+          fitness={
+            inspectorTarget.specimen === 'parent'
+              ? parentFitness
+              : inspectorTarget.specimen === 'A'
+                ? fitnessA
+                : fitnessB
+          }
+          initialTab={inspectorTarget.tab}
+          highlightedFactorId={inspectorTarget.factorId}
+          seenNoteIds={seenNoteIds}
+          onClose={handleCloseInspector}
         />
       )}
     </div>
