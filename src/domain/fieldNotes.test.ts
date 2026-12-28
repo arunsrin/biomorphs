@@ -153,22 +153,44 @@ describe('Field Notes domain catalog & Trait Why report (Slice 3.1)', () => {
     expect(selectBiomeShiftFieldNote(78, 65, new Set(['selection-pressure']))).toBeNull();
   });
 
-  it('builds a structured Trait Why inspection report with grouped factors and anatomy', () => {
+  it('builds a structured Trait Why inspection report with exact unsliced factor math', () => {
+    const denseBiome: EcosystemConfig = {
+      terrain: 'basalt-crags',
+      climate: 'sub-zero-frost',
+      threat: 'extreme-gravity',
+    };
     const genome = {
       ...createGenesisGenome(createSeededRng(21)),
+      segments: Array.from({ length: 5 }, () => ({ width: 32, height: 24, yOffset: 0 })),
+      limbPairs: Array.from({ length: 4 }, () => ({
+        length1: 22,
+        length2: 20,
+        angle1: 0.2,
+        angle2: 0.4,
+        thickness: 4,
+        tipType: 'wing' as const,
+      })),
       serrations: true,
       headApparatus: 'mandibles' as const,
-      glowIntensity: 0.7,
+      glowIntensity: 0.9,
+      asymmetry: 0.65,
+      allometricGradient: 0.32,
+      eyeCount: 1 as const,
+      antennaCount: 1,
     };
-    const fitness = calculateFitness(genome, swamp);
-    const report = buildTraitInspectionReport(genome, swamp, fitness);
+    const fitness = calculateFitness(genome, denseBiome);
+    expect(fitness.allFactors.length).toBeGreaterThan(fitness.pros.length + fitness.cons.length);
 
-    expect(report.baselineScore).toBe(52);
+    const report = buildTraitInspectionReport(genome, fitness);
+    const totalShownDelta = report.groups
+      .flatMap((g) => g.factors)
+      .reduce((sum, f) => sum + f.delta, 0);
+
     expect(report.finalScore).toBe(fitness.score);
     expect(report.rawScore).toBe(fitness.rawScore);
-    expect(report.groups.length).toBeGreaterThan(0);
-    expect(report.anatomy.some((item) => item.id === 'allometry')).toBe(true);
-    expect(report.anatomy.some((item) => item.id === 'limbs')).toBe(true);
-    expect(report.anatomy.some((item) => item.id === 'asymmetry')).toBe(true);
+    expect(report.baselineScore + totalShownDelta).toBe(report.rawScore);
+    expect(report.anatomy.find((item) => item.id === 'sensory')?.value).toMatch(/^1 eye · 1 /);
+    expect(report.anatomy.find((item) => item.id === 'sensory')?.value).toMatch(/antenna$/);
+    expect(getFieldNote('copy-error').title).toBe('Replication Error');
   });
 });

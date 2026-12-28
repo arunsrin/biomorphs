@@ -51,6 +51,7 @@ export {
 } from './genetics';
 
 export {
+  BASE_FITNESS_SCORE,
   calculateFitness,
   type FitnessEvaluation,
   type FitnessFactor,

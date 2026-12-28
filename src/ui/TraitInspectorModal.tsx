@@ -43,8 +43,8 @@ export function TraitInspectorModal({
   onCloseRef.current = onClose;
 
   const report = useMemo(
-    () => buildTraitInspectionReport(genome, ecosystem, fitness),
-    [genome, ecosystem, fitness],
+    () => buildTraitInspectionReport(genome, fitness),
+    [genome, fitness],
   );
 
   useEffect(() => {
@@ -67,6 +67,11 @@ export function TraitInspectorModal({
         if (focusable.length === 0) return;
         const first = focusable[0]!;
         const last = focusable[focusable.length - 1]!;
+        if (!dialogRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+          return;
+        }
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last.focus();
@@ -80,7 +85,9 @@ export function TraitInspectorModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      prevFocusRef.current?.focus();
+      if (prevFocusRef.current?.isConnected) {
+        prevFocusRef.current.focus();
+      }
     };
   }, []);
 

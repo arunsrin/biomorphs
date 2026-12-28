@@ -3,9 +3,9 @@
  * and interactive Trait "Why?" inspection helpers.
  * Zero React, DOM, or Cloudflare Workers imports.
  */
-import type { FitnessEvaluation, FitnessFactor } from './fitness';
+import { BASE_FITNESS_SCORE, type FitnessEvaluation, type FitnessFactor } from './fitness';
 import type { GenomeChange, MutationRoll } from './genetics';
-import type { BiomorphGenome, EcosystemConfig } from './types';
+import type { BiomorphGenome } from './types';
 
 export type FieldNoteId =
   | 'blind-mutation'
@@ -41,7 +41,7 @@ export const FIELD_NOTES: readonly FieldNote[] = [
     title: 'Genetic Drift',
     summary:
       'Pigment hues and marking styles drifted with no direct fitness payoff in this biome. In real populations, neutral traits wander randomly across generations.',
-    takeaway: 'Dashed chips mark neutral changes that hitchhike along with your picks.',
+    takeaway: 'Dashed chips mark neutral variations drifting freely without affecting fitness.',
   },
   {
     id: 'evolutionary-tradeoff',
@@ -78,9 +78,9 @@ export const FIELD_NOTES: readonly FieldNote[] = [
   {
     id: 'copy-error',
     eyebrow: 'Mutation Mechanics',
-    title: 'Transcription Error',
+    title: 'Replication Error',
     summary:
-      'A Natural 1 mimics a copying slip during development—shrinking parts, dimming glow, or skewing symmetry. Most real mutations are mildly harmful or neutral.',
+      'A Natural 1 mimics a DNA copying slip during cell division—shrinking parts, dimming glow, or skewing symmetry. Most real mutations are mildly harmful or neutral.',
     takeaway: 'You can still select it to explore weird drift or recover later.',
   },
   {
@@ -164,11 +164,11 @@ export function selectBreedingFieldNote(input: BreedingFieldNoteInput): FieldNot
   if (input.fitness.pros.length > 0 && input.fitness.cons.length > 0 && unseen('evolutionary-tradeoff')) {
     return 'evolutionary-tradeoff';
   }
-  if (input.generation >= 1 && unseen('blind-mutation')) {
-    return 'blind-mutation';
-  }
   if (input.prevParentFitness - input.chosenFitness >= 10 && unseen('selection-pressure')) {
     return 'selection-pressure';
+  }
+  if (input.generation >= 1 && unseen('blind-mutation')) {
+    return 'blind-mutation';
   }
 
   return null;
@@ -224,14 +224,14 @@ const AXIS_ORDER: readonly FitnessFactor['axis'][] = ['terrain', 'climate', 'thr
  */
 export function buildTraitInspectionReport(
   genome: BiomorphGenome,
-  _ecosystem: EcosystemConfig,
   fitness: FitnessEvaluation,
 ): TraitInspectionReport {
-  const allFactors = [...fitness.pros, ...fitness.cons];
   const groups: AxisFactorGroup[] = AXIS_ORDER.map((axis) => ({
     axis,
     title: AXIS_TITLES[axis],
-    factors: allFactors.filter((f) => f.axis === axis).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)),
+    factors: fitness.allFactors
+      .filter((f) => f.axis === axis)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)),
   })).filter((g) => g.factors.length > 0);
 
   const tipCounts = new Map<string, number>();
@@ -245,17 +245,20 @@ export function buildTraitInspectionReport(
           .join(', ')
       : 'none';
 
+  const eyeLabel = genome.eyeCount === 1 ? 'eye' : 'eyes';
+  const antennaLabel = genome.antennaCount === 1 ? 'antenna' : 'antennae';
+
   const anatomy: AnatomyTraitInsight[] = [
     {
       id: 'body-plan',
       label: 'Segmented Body Plan',
-      value: `${genome.segments.length} segments`,
+      value: `${genome.segments.length} ${genome.segments.length === 1 ? 'segment' : 'segments'}`,
       why: 'More segments increase torso mass and metabolic upkeep, while slender frames slip through tight or murky terrain.',
     },
     {
       id: 'limbs',
       label: 'Articulated Limbs',
-      value: `${genome.limbPairs.length} pairs (${tipSummary})`,
+      value: `${genome.limbPairs.length} ${genome.limbPairs.length === 1 ? 'pair' : 'pairs'} (${tipSummary})`,
       why: 'Limb tips specialize locomotion and defense (pads for silt, claws for rock/parasites, wings for canopy lift, tapers for depth).',
     },
     {
@@ -267,7 +270,7 @@ export function buildTraitInspectionReport(
     {
       id: 'sensory',
       label: 'Sensory Organs',
-      value: `${genome.eyeCount} eyes · ${genome.antennaCount} ${genome.antennaTip} antennae`,
+      value: `${genome.eyeCount} ${eyeLabel} · ${genome.antennaCount} ${genome.antennaTip} ${antennaLabel}`,
       why: 'Larger eyes and longer antennae expand detection in pitch darkness and crystal caverns.',
     },
     {
@@ -291,7 +294,7 @@ export function buildTraitInspectionReport(
   ];
 
   return {
-    baselineScore: 52,
+    baselineScore: BASE_FITNESS_SCORE,
     finalScore: fitness.score,
     rawScore: fitness.rawScore,
     groups,

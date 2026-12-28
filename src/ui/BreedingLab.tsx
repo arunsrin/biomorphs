@@ -380,6 +380,7 @@ function FactorChips({ fitness, maxEach = 3, onInspectFactor }: FactorChipsProps
           <button
             type="button"
             className="factor-chip is-more"
+            aria-label="Inspect all fitness modifiers"
             onClick={() => onInspectFactor(null)}
           >
             +{extraCount} more
@@ -512,7 +513,12 @@ export function BreedingLab({
   useEffect(() => {
     if (shortcutsDisabled) return;
     const loaded = loadSeenFieldNoteIds();
-    setSeenNoteIds((prev) => (loaded.size === prev.size ? prev : loaded));
+    setSeenNoteIds((prev) => {
+      if (loaded.size === prev.size && Array.from(loaded).every((id) => prev.has(id))) {
+        return prev;
+      }
+      return loaded;
+    });
   }, [shortcutsDisabled]);
 
   const terrainMeta = useMemo(() => getTerrainMeta(state.ecosystem.terrain), [state.ecosystem.terrain]);
@@ -698,7 +704,9 @@ export function BreedingLab({
       const chosenEval = calculateFitness(chosen.genome, snapshot.ecosystem);
       const prevParentScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
       const runPath = getAncestorPath(snapshot.nodes, snapshot.activeNodeId);
-      const startFitness = runPath[0]?.fitness ?? prevParentScore;
+      const startFitness = runPath[0]
+        ? calculateFitness(runPath[0].genome, snapshot.ecosystem).score
+        : prevParentScore;
       const noteId = selectBreedingFieldNote({
         generation: nextGen,
         startFitness,

@@ -55,6 +55,10 @@ describe('TraitInspectorModal', () => {
     expect(screen.getByText('Blind Mutation')).toBeInTheDocument();
     expect(screen.getByText('Genetic Drift')).toBeInTheDocument();
     expect(screen.getAllByText('Locked').length).toBe(7);
+    const cards = Array.from(document.querySelectorAll('.field-note-card'));
+    expect(cards[0]).toHaveClass('is-unlocked');
+    expect(cards[1]).toHaveClass('is-unlocked');
+    expect(cards[2]).toHaveClass('is-locked');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
