@@ -334,11 +334,28 @@
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  transition: border-color 140ms ease;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .duel-card:hover {
   border-color: var(--border-accent);
+}
+
+.duel-card.is-roll-breakthrough {
+  border-color: rgba(251, 191, 36, 0.72);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28), 0 14px 36px rgba(251, 191, 36, 0.16);
+}
+
+.duel-card.is-roll-wild {
+  border-color: rgba(251, 146, 60, 0.65);
+  box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.22), 0 14px 34px rgba(251, 146, 60, 0.12);
+}
+
+.duel-card.is-roll-error {
+  border-color: rgba(248, 113, 113, 0.65);
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.22), 0 14px 34px rgba(248, 113, 113, 0.12);
 }
 
 .duel-card-header {
@@ -348,9 +365,110 @@
   gap: 0.5rem;
 }
 
+.duel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 .duel-card-header h3 {
   margin: 0.1rem 0 0;
   font-size: 1.1rem;
+}
+
+/* d6 mutation roll badge */
+.die-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.14rem 0.42rem 0.14rem 0.24rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.die-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.die-face {
+  fill: rgba(15, 23, 42, 0.9);
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.die-pip {
+  fill: currentColor;
+}
+
+.die-badge.is-d6 {
+  color: var(--status-warn);
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(251, 191, 36, 0.14);
+  animation: die-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.die-badge.is-d1 {
+  color: var(--status-err);
+  border-color: rgba(248, 113, 113, 0.6);
+  background: var(--status-err-soft);
+  animation: die-shake 420ms ease-in-out both;
+}
+
+.die-num {
+  min-width: 0.65ch;
+  text-align: center;
+}
+
+/* Critical event callout ribbon */
+.roll-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.42rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  animation: callout-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.roll-callout-label {
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.roll-callout-sub {
+  font-size: 0.7rem;
+  opacity: 0.9;
+}
+
+.roll-callout.is-breakthrough {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22), rgba(56, 189, 248, 0.2));
+  border-color: rgba(251, 191, 36, 0.62);
+  color: var(--status-warn);
+}
+
+.roll-callout.is-wild {
+  background: linear-gradient(90deg, rgba(251, 146, 60, 0.2), rgba(251, 191, 36, 0.14));
+  border-color: rgba(251, 146, 60, 0.58);
+  color: #fdba74;
+}
+
+.roll-callout.is-error {
+  background: var(--status-err-soft);
+  border-color: rgba(248, 113, 113, 0.58);
+  color: var(--status-err);
+  animation: callout-shake 420ms ease-in-out both;
 }
 
 .duel-score-group {
@@ -360,6 +478,7 @@
 }
 
 .duel-canvas-wrap {
+  position: relative;
   display: grid;
   place-items: center;
   border-radius: var(--radius-md);
@@ -367,6 +486,158 @@
   border: 1px solid rgba(56, 189, 248, 0.25);
   background: radial-gradient(circle at 50% 45%, #16243d 0%, #0f172a 55%, #070b14 100%);
   padding: 0.25rem;
+}
+
+.duel-canvas-wrap > canvas,
+.duel-canvas-wrap > .biomorph-canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.duel-canvas-wrap.is-roll-breakthrough {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: radial-gradient(circle at 50% 45%, rgba(251, 191, 36, 0.18) 0%, #10203a 52%, #070b14 100%);
+}
+
+.duel-canvas-wrap.is-roll-wild {
+  border-color: rgba(251, 146, 60, 0.45);
+  background: radial-gradient(circle at 50% 45%, rgba(251, 146, 60, 0.14) 0%, #131c31 55%, #070b14 100%);
+}
+
+.duel-canvas-wrap.is-roll-error {
+  border-color: rgba(248, 113, 113, 0.48);
+  background: radial-gradient(circle at 50% 45%, rgba(248, 113, 113, 0.15) 0%, #181426 55%, #070b14 100%);
+}
+
+/* CSS-only non-blocking burst overlay */
+.duel-burst {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.duel-burst.is-breakthrough {
+  background:
+    repeating-conic-gradient(
+      from 0deg,
+      rgba(251, 191, 36, 0.34) 0deg 10deg,
+      transparent 10deg 28deg
+    ),
+    radial-gradient(circle, rgba(56, 189, 248, 0.45) 0%, rgba(251, 191, 36, 0.18) 38%, transparent 70%);
+  animation: burst-radiate 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.duel-burst.is-wild {
+  background:
+    repeating-conic-gradient(
+      from 14deg,
+      rgba(251, 146, 60, 0.28) 0deg 9deg,
+      transparent 9deg 30deg
+    ),
+    radial-gradient(circle, rgba(251, 191, 36, 0.34) 0%, transparent 66%);
+  animation: burst-radiate 820ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.duel-burst.is-error {
+  background: radial-gradient(
+    circle,
+    transparent 18%,
+    rgba(248, 113, 113, 0.34) 36%,
+    rgba(248, 113, 113, 0.08) 54%,
+    transparent 70%
+  );
+  animation: burst-ripple 720ms ease-out forwards;
+}
+
+@keyframes burst-radiate {
+  0% {
+    opacity: 0;
+    transform: scale(0.32) rotate(-12deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22) rotate(14deg);
+  }
+}
+
+@keyframes burst-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes die-pop {
+  0% {
+    transform: scale(0.75) rotate(-12deg);
+  }
+  65% {
+    transform: scale(1.12) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes die-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3px) rotate(-6deg);
+  }
+  45% {
+    transform: translateX(3px) rotate(6deg);
+  }
+  70% {
+    transform: translateX(-2px) rotate(-3deg);
+  }
+}
+
+@keyframes callout-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes callout-shake {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .duel-details {
@@ -438,5 +709,18 @@
 
   .parent-panel {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .die-badge.is-d6,
+  .die-badge.is-d1,
+  .roll-callout,
+  .roll-callout.is-error {
+    animation: none;
+  }
+
+  .duel-burst {
+    display: none;
   }
 }

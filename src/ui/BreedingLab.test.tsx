@@ -348,4 +348,89 @@ describe('BreedingLab', () => {
     await waitFor(() => expect(syncSpy).toHaveBeenCalledTimes(1));
     expect(syncSpy.mock.calls[0]?.[0]).toEqual([]);
   });
+
+  it('renders d6 mutation die badges on both duel cards and keeps normal rolls calm', async () => {
+    const domain = await import('../domain');
+    const baseGenome = createGenesisGenome(createSeededRng(77));
+    vi.spyOn(domain, 'mutateGenomeWithRoll').mockImplementation(() => ({
+      genome: baseGenome,
+      roll: { die: 3, outcome: 'normal' },
+    }));
+
+    render(<BreedingLab />);
+
+    expect(screen.getAllByLabelText('Mutation die rolled 3')).toHaveLength(2);
+    expect(screen.queryByText('CRITICAL BREAKTHROUGH!')).not.toBeInTheDocument();
+    expect(screen.queryByText('WILD MUTATION')).not.toBeInTheDocument();
+    expect(screen.queryByText('COPY ERROR')).not.toBeInTheDocument();
+  });
+
+  it('renders CRITICAL BREAKTHROUGH, WILD MUTATION, and COPY ERROR callouts, announces them, and keeps cards selectable', async () => {
+    const domain = await import('../domain');
+    const biome = {
+      terrain: 'murky-swamp' as const,
+      climate: 'oxygen-surge' as const,
+      threat: 'apex-stalkers' as const,
+    };
+    const parent = createGenesisGenome(createSeededRng(20261227));
+    const parentScore = domain.calculateFitness(parent, biome).score;
+
+    // Craft a high-fitness offspring (delta > 0) and a low-fitness offspring (delta <= 0)
+    const highCandidate = {
+      ...parent,
+      segments: Array.from({ length: 4 }, () => ({ width: 24, height: 26, yOffset: 0 })),
+      limbPairs: [
+        { length1: 24, length2: 22, angle1: -0.3, angle2: 0.4, thickness: 5, tipType: 'pad' as const },
+        { length1: 24, length2: 22, angle1: -0.5, angle2: 0.3, thickness: 5, tipType: 'pad' as const },
+        { length1: 24, length2: 22, angle1: -0.2, angle2: 0.5, thickness: 5, tipType: 'pad' as const },
+      ],
+      headApparatus: 'mandibles' as const,
+      serrations: true,
+      glowIntensity: 0.1,
+      eyeCount: 4 as const,
+      antennaLength: 32,
+      asymmetry: 0,
+      allometricGradient: 0,
+    };
+    const lowCandidate = {
+      ...parent,
+      segments: [{ width: 10, height: 10, yOffset: 0 }],
+      limbPairs: [
+        { length1: 8, length2: 8, angle1: 0, angle2: 0, thickness: 2, tipType: 'taper' as const },
+      ],
+      headApparatus: 'none' as const,
+      serrations: false,
+      glowIntensity: 0.95,
+      asymmetry: 0.65,
+      antennaCount: 0,
+      eyeCount: 1 as const,
+    };
+
+    expect(domain.calculateFitness(highCandidate, biome).score).toBeGreaterThan(parentScore);
+    expect(domain.calculateFitness(lowCandidate, biome).score).toBeLessThanOrEqual(parentScore);
+
+    let call = 0;
+    vi.spyOn(domain, 'mutateGenomeWithRoll').mockImplementation(() => {
+      call += 1;
+      if (call === 1) return { genome: highCandidate, roll: { die: 6, outcome: 'critical-leap' } };
+      if (call === 2) return { genome: lowCandidate, roll: { die: 1, outcome: 'critical-miss' } };
+      if (call === 3) return { genome: lowCandidate, roll: { die: 6, outcome: 'critical-leap' } };
+      return { genome: parent, roll: { die: 4, outcome: 'normal' } };
+    });
+
+    render(<BreedingLab />);
+
+    expect(screen.getByText('CRITICAL BREAKTHROUGH!')).toBeInTheDocument();
+    expect(screen.getByText('COPY ERROR')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mutation die rolled 6 (Natural 6 — 2× gene leap)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mutation die rolled 1 (Natural 1 — copy error)')).toBeInTheDocument();
+
+    // Critical miss card remains fully selectable
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring B/i }));
+
+    // Next pair (calls 3 & 4) shows WILD MUTATION (Nat 6 with delta <= 0) and announces it
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+    expect(screen.getByText('WILD MUTATION')).toBeInTheDocument();
+    expect(screen.getByText(/Offspring A rolled Natural 6: WILD MUTATION/i)).toBeInTheDocument();
+  });
 });

@@ -52,6 +52,19 @@ export interface GenomeChange {
   isNeutral: boolean;
 }
 
+export type MutationDieFace = 1 | 2 | 3 | 4 | 5 | 6;
+export type MutationRollOutcome = 'critical-miss' | 'normal' | 'critical-leap';
+
+export interface MutationRoll {
+  die: MutationDieFace;
+  outcome: MutationRollOutcome;
+}
+
+export interface MutationResult {
+  genome: BiomorphGenome;
+  roll: MutationRoll;
+}
+
 const INTENSITY_CONFIG: Record<
   MutationIntensity,
   {
@@ -266,18 +279,50 @@ function jitter(value: number, min: number, max: number, scale: number, rng: Rng
 }
 
 /**
+ * Rolls a deterministic 6-sided mutation die from the seeded RNG.
+ * Natural 1 = copy error (developmental slip), 2-5 = standard drift, Natural 6 = 2x gene leap.
+ */
+export function rollMutationDie(rng: Rng): MutationRoll {
+  const die = rng.int(1, 6) as MutationDieFace;
+  const outcome: MutationRollOutcome =
+    die === 1 ? 'critical-miss' : die === 6 ? 'critical-leap' : 'normal';
+  return { die, outcome };
+}
+
+/**
  * BLIND MUTATION INVARIANT:
  * This function MUST NEVER accept EcosystemConfig, fitness scores, or target traits.
  * Variation is strictly undirected; only selection (player choice or biosphere survival)
  * introduces evolutionary direction.
+ *
+ * Returns both the mutated genome and the deterministic d6 mutation roll that scaled it.
  */
-export function mutateGenome(
+export function mutateGenomeWithRoll(
   parent: BiomorphGenome,
   intensity: MutationIntensity,
   rng: Rng,
-): BiomorphGenome {
-  const cfg = INTENSITY_CONFIG[intensity];
+): MutationResult {
+  const roll = rollMutationDie(rng);
+  const baseCfg = INTENSITY_CONFIG[intensity];
+  const cfg =
+    roll.outcome === 'critical-leap'
+      ? {
+          numericScale: baseCfg.numericScale * 2,
+          traitFlipChance: Math.min(0.92, baseCfg.traitFlipChance * 2),
+          structuralChangeChance: Math.min(0.85, baseCfg.structuralChangeChance * 2.5),
+          colorShift: Math.min(120, baseCfg.colorShift * 2),
+        }
+      : roll.outcome === 'critical-miss'
+        ? {
+            numericScale: baseCfg.numericScale * 1.15,
+            traitFlipChance: baseCfg.traitFlipChance,
+            structuralChangeChance: baseCfg.structuralChangeChance,
+            colorShift: baseCfg.colorShift,
+          }
+        : baseCfg;
+
   const next = cloneGenome(parent);
+  let structuralMutated = false;
 
   // Continuous morphological drift
   next.segments = next.segments.map((seg) => ({
@@ -352,8 +397,10 @@ export function mutateGenome(
         height: template.height * rng.range(0.75, 1.15),
         yOffset: template.yOffset + rng.range(-4, 4),
       });
+      structuralMutated = true;
     } else if (next.segments.length > GENOME_BOUNDS.segments.min) {
       next.segments.pop();
+      structuralMutated = true;
     }
   }
 
@@ -365,8 +412,10 @@ export function mutateGenome(
         angle1: template.angle1 + rng.range(-0.35, 0.35),
         tipType: rng.chance(0.4) ? rng.pick(LIMB_TIP_TYPES) : template.tipType,
       });
+      structuralMutated = true;
     } else if (next.limbPairs.length > GENOME_BOUNDS.limbPairs.min) {
       next.limbPairs.pop();
+      structuralMutated = true;
     }
   }
 
@@ -460,7 +509,85 @@ export function mutateGenome(
     next.markingsStyle = rng.pick(MARKINGS_STYLES);
   }
 
-  return clampGenome(next);
+  // Natural 6: guarantee a visible undirected macromutation / developmental leap
+  if (roll.outcome === 'critical-leap' && !structuralMutated) {
+    if (next.segments.length < GENOME_BOUNDS.segments.max && rng.chance(0.5)) {
+      const template = next.segments[next.segments.length - 1]!;
+      next.segments.push({
+        width: template.width * rng.range(0.8, 1.2),
+        height: template.height * rng.range(0.8, 1.2),
+        yOffset: template.yOffset + rng.range(-5, 5),
+      });
+    } else if (next.limbPairs.length < GENOME_BOUNDS.limbPairs.max) {
+      const template = rng.pick(next.limbPairs);
+      next.limbPairs.push({
+        ...template,
+        angle1: template.angle1 + rng.range(-0.4, 0.4),
+        tipType: rng.chance(0.5) ? rng.pick(LIMB_TIP_TYPES) : template.tipType,
+      });
+    } else {
+      const direction =
+        next.allometricGradient > 0.2
+          ? -1
+          : next.allometricGradient < -0.2
+            ? 1
+            : rng.chance(0.5)
+              ? 1
+              : -1;
+      next.allometricGradient += direction * rng.range(0.14, 0.24);
+    }
+  }
+
+  // Natural 1: blind developmental copy error / transcription slip
+  if (roll.outcome === 'critical-miss') {
+    next.asymmetry += rng.range(0.18, 0.38);
+
+    const shrinkFactor = rng.range(0.68, 0.82);
+    if (rng.chance(0.5)) {
+      const idx = rng.int(0, next.segments.length - 1);
+      const targetSeg = next.segments[idx]!;
+      next.segments[idx] = {
+        ...targetSeg,
+        width: targetSeg.width * shrinkFactor,
+        height: targetSeg.height * shrinkFactor,
+      };
+    } else {
+      const idx = rng.int(0, next.limbPairs.length - 1);
+      const targetLimb = next.limbPairs[idx]!;
+      next.limbPairs[idx] = {
+        ...targetLimb,
+        length1: targetLimb.length1 * shrinkFactor,
+        length2: targetLimb.length2 * shrinkFactor,
+        thickness: targetLimb.thickness * shrinkFactor,
+      };
+    }
+
+    next.glowIntensity *= 0.55;
+
+    if (next.antennaCount > GENOME_BOUNDS.antennaCount.min && rng.chance(0.55)) {
+      next.antennaCount -= 1;
+    } else if (next.serrations && rng.chance(0.6)) {
+      next.serrations = false;
+    } else if (next.eyeSize > GENOME_BOUNDS.eyeSize.min) {
+      next.eyeSize *= 0.8;
+    }
+  }
+
+  return { genome: clampGenome(next), roll };
+}
+
+/**
+ * BLIND MUTATION INVARIANT:
+ * This function MUST NEVER accept EcosystemConfig, fitness scores, or target traits.
+ * Variation is strictly undirected; only selection (player choice or biosphere survival)
+ * introduces evolutionary direction.
+ */
+export function mutateGenome(
+  parent: BiomorphGenome,
+  intensity: MutationIntensity,
+  rng: Rng,
+): BiomorphGenome {
+  return mutateGenomeWithRoll(parent, intensity, rng).genome;
 }
 
 /**
