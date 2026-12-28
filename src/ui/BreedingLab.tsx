@@ -16,6 +16,7 @@ import {
 } from '../data/lineageUtils';
 import { useCodexSync } from '../data/useCodexSync';
 import { useDailySync } from '../data/useDailySync';
+import { useVaultSync } from '../data/useVaultSync';
 import {
   calculateFitness,
   CLIMATES,
@@ -47,6 +48,7 @@ import {
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
+import { CryoVaultModal } from './CryoVaultModal';
 import { DailyExpeditionModal } from './DailyExpeditionModal';
 import { FieldNoteToast } from './FieldNoteToast';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
@@ -480,6 +482,7 @@ export function BreedingLab({
   const [shareOpen, setShareOpen] = useState(false);
   const [codexOpen, setCodexOpen] = useState(false);
   const [dailyOpen, setDailyOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [expedition, setExpedition] = useState<{ runId: string; dateUtc: string } | null>(null);
   const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
   const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
@@ -533,6 +536,10 @@ export function BreedingLab({
 
   const handleCloseDaily = useCallback(() => {
     setDailyOpen(false);
+  }, []);
+
+  const handleCloseVault = useCallback(() => {
+    setVaultOpen(false);
   }, []);
 
   // Refresh discovered notes when returning from the Biosphere overlay (e.g., extinction unlock).
@@ -593,6 +600,7 @@ export function BreedingLab({
     paused: shortcutsDisabled,
   });
   const daily = useDailySync({ user });
+  const vault = useVaultSync({ user });
 
   useEffect(() => {
     if (expedition && expedition.dateUtc !== daily.challenge.dateUtc) {
@@ -1132,7 +1140,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1160,6 +1168,9 @@ export function BreedingLab({
       } else if (key === 's') {
         event.preventDefault();
         setShareOpen(true);
+      } else if (key === 'v') {
+        event.preventDefault();
+        setVaultOpen(true);
       } else if (key === 'c') {
         event.preventDefault();
         setCodexOpen(true);
@@ -1190,6 +1201,7 @@ export function BreedingLab({
     inspectorOpen,
     codexOpen,
     dailyOpen,
+    vaultOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1377,6 +1389,14 @@ export function BreedingLab({
               <button
                 type="button"
                 className="btn btn-ghost"
+                onClick={() => setVaultOpen(true)}
+              >
+                Vault{vault.entries.length > 0 ? ` (${vault.entries.length})` : ''}{' '}
+                <kbd className="key-hint">V</kbd>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
                 onClick={() => openInspector('parent', 'notes')}
               >
                 Field Notes ({seenNoteIds.size}/{TOTAL_FIELD_NOTES}) <kbd className="key-hint">F</kbd>
@@ -1555,8 +1575,9 @@ export function BreedingLab({
           <kbd className="key-hint">Q</kbd>/<kbd className="key-hint">W</kbd>/
           <kbd className="key-hint">E</kbd> intensity · <kbd className="key-hint">R</kbd> biome ·{' '}
           <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">D</kbd> daily ·{' '}
-          <kbd className="key-hint">C</kbd> codex · <kbd className="key-hint">F</kbd> notes ·{' '}
-          <kbd className="key-hint">?</kbd> why · <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">V</kbd> vault · <kbd className="key-hint">C</kbd> codex ·{' '}
+          <kbd className="key-hint">F</kbd> notes · <kbd className="key-hint">?</kbd> why ·{' '}
+          <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
 
@@ -1569,6 +1590,25 @@ export function BreedingLab({
           onClose={() => setShareOpen(false)}
           onImportGenome={(genome) => handleImportGenome(genome)}
           onRequestAuth={onRequestAuth}
+        />
+      )}
+
+      {vaultOpen && (
+        <CryoVaultModal
+          entries={vault.entries}
+          syncState={vault.syncState}
+          activeGenome={state.parent}
+          activeEcosystem={state.ecosystem}
+          activeGeneration={state.generation}
+          lineageNodes={state.nodes}
+          activeRunId={state.activeRunId}
+          activeNodeId={state.activeNodeId}
+          onSaveEntry={vault.saveEntry}
+          onRenameEntry={vault.renameEntry}
+          onDeleteEntry={vault.deleteEntry}
+          onLoadSpecimen={(genome, biome) => handleImportGenome(genome, biome)}
+          onRewindToNode={rewindToNode}
+          onClose={handleCloseVault}
         />
       )}
 

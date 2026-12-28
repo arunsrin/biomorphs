@@ -703,8 +703,7 @@ app.get('/api/specimens', async (c) => {
               created_at, updated_at
        FROM specimens
        WHERE user_id = ?
-       ORDER BY created_at DESC
-       LIMIT 100`,
+       ORDER BY created_at DESC`,
     )
     .bind(user.id)
     .all<SpecimenRow>();

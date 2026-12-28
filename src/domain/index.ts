@@ -146,3 +146,13 @@ export {
   type ResearchStreakSummary,
   type StampCalendarDay,
 } from './daily';
+
+export {
+  buildPhylogenyLayout,
+  generateMorphospaceNeighbors,
+  type MorphospaceNeighbor,
+  type PhylogenyInputNode,
+  type PhylogenyLayout,
+  type TreeLayoutEdge,
+  type TreeLayoutNode,
+} from './morphospace';

@@ -711,4 +711,24 @@ describe('BreedingLab', () => {
       vi.useRealTimers();
     }
   });
+
+  it('opens Cryo-Vault via V shortcut and saves active champion locally', async () => {
+    render(<BreedingLab user={null} />);
+    fireEvent.keyDown(window, { key: 'v' });
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: /Cryo-Vault & Biomorph Land/i })).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText('Specimen name'), {
+      target: { value: 'Founder Alpha' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Champion' }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByText('Founder Alpha')).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Vault \(1\)/i })).toBeInTheDocument();
+  });
 });
