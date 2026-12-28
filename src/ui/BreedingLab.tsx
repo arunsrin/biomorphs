@@ -34,12 +34,19 @@ import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
+import { ShareImportModal } from './ShareImportModal';
 import './BreedingLab.css';
 
 export interface BiosphereLaunchConfig {
   genome: BiomorphGenome;
   ecosystem: EcosystemConfig;
   generation: number;
+}
+
+export interface ImportedSpecimenRequest {
+  genome: BiomorphGenome;
+  biome?: EcosystemConfig;
+  token: number;
 }
 
 export interface BreedingLabProps {
@@ -49,6 +56,12 @@ export interface BreedingLabProps {
   user?: AuthUser | null;
   /** Launches the active champion into the real-time Living Biosphere view. */
   onEnterBiosphere?: (launch: BiosphereLaunchConfig) => void;
+  /** Opens sign-in modal when a guest wants to create a public share link. */
+  onRequestAuth?: () => void;
+  /** One-shot specimen import triggered from a shared /s/<slug> link. */
+  pendingImport?: ImportedSpecimenRequest | null;
+  /** Called once pendingImport is applied so parent can clear stale import state. */
+  onPendingImportConsumed?: (token: number) => void;
 }
 
 interface OffspringSlot {
@@ -253,17 +266,22 @@ export function BreedingLab({
   shortcutsDisabled = false,
   user = null,
   onEnterBiosphere,
+  onRequestAuth,
+  pendingImport = null,
+  onPendingImportConsumed,
 }: BreedingLabProps) {
   const [state, setState] = useState<LabState>(createInitialLabState);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncStateLabel>('local');
+  const [shareOpen, setShareOpen] = useState(false);
 
   const prevUserIdRef = useRef<string | null>(null);
   const initialSyncDoneRef = useRef<string | null>(null);
   const ackedNodeIdsRef = useRef<Set<string>>(new Set());
   const failedBatchKeyRef = useRef<string | null>(null);
   const syncSeqRef = useRef(0);
+  const lastImportTokenRef = useRef<number>(0);
 
   const terrainMeta = useMemo(() => getTerrainMeta(state.ecosystem.terrain), [state.ecosystem.terrain]);
   const climateMeta = useMemo(() => getClimateMeta(state.ecosystem.climate), [state.ecosystem.climate]);
@@ -615,8 +633,56 @@ export function BreedingLab({
     }
   }, [state.parent, state.generation, state.parentSeed, state.ecosystem.terrain, parentFitness.score]);
 
+  const handleImportGenome = useCallback(
+    (genome: BiomorphGenome, biome?: EcosystemConfig) => {
+      setExportStatus(null);
+      setExportError(null);
+      const runId = createNodeId('run');
+      const rootNodeId = createNodeId('node');
+      const createdAt = Date.now();
+      setState((prev) => {
+        const ecosystem = biome ?? prev.ecosystem;
+        const parentSeed = nextRandomSeed(prev.nextSeed + 313);
+        const rootNode: LineageNode = {
+          id: rootNodeId,
+          runId,
+          parentNodeId: null,
+          generation: 0,
+          genome,
+          biome: ecosystem,
+          fitness: calculateFitness(genome, ecosystem).score,
+          createdAt,
+        };
+        const { offspringA, offspringB, nextSeed } = breedPair(genome, prev.intensity, parentSeed);
+        return {
+          ...prev,
+          generation: 0,
+          parent: genome,
+          parentSeed,
+          ecosystem,
+          offspringA,
+          offspringB,
+          nextSeed,
+          activeRunId: runId,
+          activeNodeId: rootNode.id,
+          nodes: [...prev.nodes, rootNode],
+          isFreshDefault: false,
+          announcement: 'Imported DNA specimen at Generation 0.',
+        };
+      });
+    },
+    [],
+  );
+
   useEffect(() => {
-    if (shortcutsDisabled) return;
+    if (!pendingImport || pendingImport.token === lastImportTokenRef.current) return;
+    lastImportTokenRef.current = pendingImport.token;
+    handleImportGenome(pendingImport.genome, pendingImport.biome);
+    onPendingImportConsumed?.(pendingImport.token);
+  }, [pendingImport, handleImportGenome, onPendingImportConsumed]);
+
+  useEffect(() => {
+    if (shortcutsDisabled || shareOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -641,6 +707,9 @@ export function BreedingLab({
         setIntensity('moderate');
       } else if (key === 'e') {
         setIntensity('radical');
+      } else if (key === 's') {
+        event.preventDefault();
+        setShareOpen(true);
       } else if (key === 'b' && onEnterBiosphere) {
         event.preventDefault();
         onEnterBiosphere({
@@ -655,6 +724,7 @@ export function BreedingLab({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     shortcutsDisabled,
+    shareOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -814,6 +884,9 @@ export function BreedingLab({
               <button type="button" className="btn btn-ghost" onClick={handleExportPng}>
                 Export PNG
               </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
+                Share DNA <kbd className="key-hint">S</kbd>
+              </button>
               {onEnterBiosphere && (
                 <button
                   type="button"
@@ -921,9 +994,21 @@ export function BreedingLab({
           <kbd className="key-hint">2</kbd>/<kbd className="key-hint">→</kbd> B ·{' '}
           <kbd className="key-hint">Q</kbd>/<kbd className="key-hint">W</kbd>/
           <kbd className="key-hint">E</kbd> intensity · <kbd className="key-hint">R</kbd> biome ·{' '}
-          <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
+
+      {shareOpen && (
+        <ShareImportModal
+          genome={state.parent}
+          ecosystem={state.ecosystem}
+          generation={state.generation}
+          user={user}
+          onClose={() => setShareOpen(false)}
+          onImportGenome={(genome) => handleImportGenome(genome)}
+          onRequestAuth={onRequestAuth}
+        />
+      )}
     </div>
   );
 }

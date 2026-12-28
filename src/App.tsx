@@ -1,19 +1,71 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from './data/apiClient';
+import type { BiomorphGenome, EcosystemConfig } from './domain';
 import { AuthModal } from './ui/AuthModal';
 import { BiosphereView } from './ui/BiosphereView';
-import { BreedingLab, type BiosphereLaunchConfig } from './ui/BreedingLab';
+import {
+  BreedingLab,
+  type BiosphereLaunchConfig,
+  type ImportedSpecimenRequest,
+} from './ui/BreedingLab';
+import { SharedSpecimenView } from './ui/SharedSpecimenView';
 import './App.css';
+
+function parseShareSlug(pathname: string): string | null {
+  const match = pathname.match(/^\/s\/([a-zA-Z0-9-]+)\/?$/);
+  return match ? match[1]!.toLowerCase() : null;
+}
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [shareSlug, setShareSlug] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? parseShareSlug(window.location.pathname) : null,
+  );
+  const [pendingImport, setPendingImport] = useState<ImportedSpecimenRequest | null>(null);
   const [biosphereLaunch, setBiosphereLaunch] = useState<BiosphereLaunchConfig | null>(null);
   const authVersionRef = useRef(0);
+  const importTokenRef = useRef(0);
 
   const handleBackToLab = useCallback(() => {
     setBiosphereLaunch(null);
+  }, []);
+
+  const navigateHome = useCallback(() => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setShareSlug(null);
+  }, []);
+
+  const handleOpenSharedInLab = useCallback(
+    (genome: BiomorphGenome, biome: EcosystemConfig) => {
+      importTokenRef.current += 1;
+      setPendingImport({ genome, biome, token: importTokenRef.current });
+      navigateHome();
+    },
+    [navigateHome],
+  );
+
+  const handlePendingImportConsumed = useCallback((token: number) => {
+    setPendingImport((prev) => (prev?.token === token ? null : prev));
+  }, []);
+
+  const handleEnterSharedBiosphere = useCallback(
+    (genome: BiomorphGenome, ecosystem: EcosystemConfig, generation: number) => {
+      setBiosphereLaunch({ genome, ecosystem, generation });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setShareSlug(parseShareSlug(window.location.pathname));
+      setBiosphereLaunch(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
@@ -61,7 +113,7 @@ export function App() {
     <main className="app-shell">
       <div inert={inBiosphere} aria-hidden={inBiosphere || undefined}>
         <header className="topbar">
-          <div className="brand">
+          <div className="brand" role={shareSlug ? 'button' : undefined} tabIndex={shareSlug ? 0 : undefined} onClick={shareSlug ? navigateHome : undefined} onKeyDown={shareSlug ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigateHome(); } } : undefined} style={shareSlug ? { cursor: 'pointer' } : undefined}>
             <span className="brand-mark" aria-hidden="true">
               🧬
             </span>
@@ -96,11 +148,23 @@ export function App() {
           </p>
         )}
 
-        <BreedingLab
-          shortcutsDisabled={authOpen || inBiosphere}
-          user={user}
-          onEnterBiosphere={setBiosphereLaunch}
-        />
+        {shareSlug ? (
+          <SharedSpecimenView
+            slug={shareSlug}
+            onGoHome={navigateHome}
+            onOpenInLab={handleOpenSharedInLab}
+            onEnterBiosphere={handleEnterSharedBiosphere}
+          />
+        ) : (
+          <BreedingLab
+            shortcutsDisabled={authOpen || inBiosphere}
+            user={user}
+            onEnterBiosphere={setBiosphereLaunch}
+            onRequestAuth={() => setAuthOpen(true)}
+            pendingImport={pendingImport}
+            onPendingImportConsumed={handlePendingImportConsumed}
+          />
+        )}
       </div>
 
       {biosphereLaunch && (
