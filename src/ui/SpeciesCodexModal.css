@@ -102,6 +102,44 @@
   transition: width 240ms ease;
 }
 
+.codex-exhibit-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: linear-gradient(120deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.85));
+}
+
+.codex-exhibit-copy {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.codex-exhibit-eyebrow {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+}
+
+.codex-exhibit-title {
+  margin: 2px 0;
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.codex-exhibit-body {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 .codex-filters {
   display: flex;
   flex-wrap: wrap;

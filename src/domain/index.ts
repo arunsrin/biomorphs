@@ -156,3 +156,25 @@ export {
   type TreeLayoutEdge,
   type TreeLayoutNode,
 } from './morphospace';
+
+export {
+  CLASSIC_EXHIBIT_UNLOCK_THRESHOLD,
+  CLASSIC_GENE_META,
+  CLASSIC_ORDER_MAX,
+  CLASSIC_ORDER_MIN,
+  CLASSIC_PRESETS,
+  CLASSIC_VECTOR_MAX,
+  CLASSIC_VECTOR_MIN,
+  clampClassicGene,
+  clampClassicGenome,
+  generateClassicLitter,
+  generateClassicTree,
+  mutateClassicGenome,
+  randomClassicGenome,
+  type ClassicGeneMeta,
+  type ClassicGenome,
+  type ClassicLitterChild,
+  type ClassicPreset,
+  type ClassicSegment,
+  type ClassicTreeGeometry,
+} from './classicBiomorph';

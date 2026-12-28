@@ -35,4 +35,38 @@ describe('SpeciesCodexModal', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('locks the 1986 Watchmaker Exhibit below threshold and enables Open Exhibit once unlocked', () => {
+    const onOpenClassic = vi.fn();
+    const { rerender } = render(
+      <SpeciesCodexModal
+        unlocks={[
+          { entryId: 'mouthpart:fangs', unlockedAt: 1 },
+          { entryId: 'concept:convergent-evolution', unlockedAt: 2 },
+        ]}
+        syncState="local"
+        onOpenClassicExhibit={onOpenClassic}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('2/3 discovered')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open Exhibit' })).not.toBeInTheDocument();
+
+    rerender(
+      <SpeciesCodexModal
+        unlocks={[
+          { entryId: 'mouthpart:fangs', unlockedAt: 1 },
+          { entryId: 'concept:convergent-evolution', unlockedAt: 2 },
+          { entryId: 'concept:blind-mutation', unlockedAt: 3 },
+        ]}
+        syncState="local"
+        onOpenClassicExhibit={onOpenClassic}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Exhibit' }));
+    expect(onOpenClassic).toHaveBeenCalledTimes(1);
+  });
 });
