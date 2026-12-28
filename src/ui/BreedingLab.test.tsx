@@ -5,6 +5,7 @@ import { clearCodexSnapshot, loadCodexSnapshot, saveCodexSnapshot } from '../dat
 import { clearDailySnapshot, loadDailySnapshot, saveDailySnapshot } from '../data/dailyStorage';
 import { clearSeenFieldNotes, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
+import { clearVaultSnapshot } from '../data/vaultStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
 import * as canvasModule from './canvas';
 import { BreedingLab } from './BreedingLab';
@@ -18,6 +19,7 @@ describe('BreedingLab', () => {
     clearSeenFieldNotes();
     clearCodexSnapshot();
     clearDailySnapshot();
+    clearVaultSnapshot();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 

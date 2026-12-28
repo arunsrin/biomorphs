@@ -201,18 +201,26 @@ export function CryoVaultModal({
     [activeEcosystem, terrariumTerrain],
   );
 
-  const handleSaveCurrent = async (genome: BiomorphGenome, biome: EcosystemConfig, gen: number, defaultLabel: string) => {
+  const handleSaveCurrent = async (
+    genome: BiomorphGenome,
+    biome: EcosystemConfig,
+    gen: number,
+    defaultLabel: string,
+    useDraftName: boolean = true,
+  ) => {
     setActionError(null);
     setActionNotice(null);
     setBusy(true);
-    const name = draftName.trim() || defaultLabel;
+    const name = (useDraftName ? draftName.trim() : '') || defaultLabel;
     const res = await onSaveEntry({ name, genome, biome, generation: gen });
     setBusy(false);
     if (!res.ok) {
       setActionError(res.error ?? 'Could not save specimen.');
       return;
     }
-    setDraftName('');
+    if (useDraftName) {
+      setDraftName('');
+    }
     setActionNotice(`Saved “${res.entry?.name ?? name}” to your Cryo-Vault.`);
   };
 
@@ -242,6 +250,10 @@ export function CryoVaultModal({
       return;
     }
     setConfirmDeleteId(null);
+    if (editingId === id) {
+      setEditingId(null);
+      setEditingName('');
+    }
     setActionNotice('Specimen removed from Cryo-Vault.');
   };
 
@@ -306,6 +318,9 @@ export function CryoVaultModal({
               onClick={() => {
                 setActionError(null);
                 setActionNotice(null);
+                setEditingId(null);
+                setEditingName('');
+                setConfirmDeleteId(null);
                 setTab(item.id);
               }}
             >
@@ -475,7 +490,11 @@ export function CryoVaultModal({
                           <button
                             type="button"
                             className="btn btn-ghost"
-                            onClick={() => setConfirmDeleteId(entry.id)}
+                            onClick={() => {
+                              setEditingId(null);
+                              setEditingName('');
+                              setConfirmDeleteId(entry.id);
+                            }}
                           >
                             Delete
                           </button>
@@ -537,6 +556,7 @@ export function CryoVaultModal({
                       morphoBiome,
                       activeGeneration,
                       `Land ${activeMorpho.label}`.slice(0, 60),
+                      false,
                     )
                   }
                 >

@@ -82,5 +82,48 @@ describe('morphospace & phylogeny domain helpers (Slice 3.4)', () => {
       { id: 'b', runId: 'r', parentNodeId: 'a', generation: 1, fitness: 55, createdAt: 2 },
     ]);
     expect(cyclic.nodes).toHaveLength(2);
+    // Cycle-only graph starts at lane 0 instead of wasting lane 0
+    expect(Math.min(...cyclic.nodes.map((n) => n.lane))).toBe(0);
+  });
+
+  it('never emits clamped no-op clones at min or max GENOME_BOUNDS', () => {
+    const base = createGenesisGenome(createSeededRng(17));
+    const maxGenome = {
+      ...base,
+      segments: Array.from({ length: 6 }, (_, i) => ({
+        width: 24,
+        height: 18,
+        yOffset: i * 12,
+      })),
+      limbPairs: Array.from({ length: 5 }, () => ({
+        length1: 28,
+        length2: 24,
+        angle1: 40,
+        angle2: -24,
+        thickness: 4,
+        tipType: 'taper' as const,
+      })),
+    };
+    const minGenome = {
+      ...base,
+      segments: maxGenome.segments.slice(0, 2),
+      limbPairs: maxGenome.limbPairs.slice(0, 1),
+    };
+
+    for (const center of [maxGenome, minGenome]) {
+      for (const variantIndex of [0, 1]) {
+        const neighbors = generateMorphospaceNeighbors(center, BIOME, variantIndex);
+        expect(neighbors).toHaveLength(8);
+        for (const neighbor of neighbors) {
+          expect(neighbor.genome).not.toEqual(center);
+          expect(neighbor.deltaLabel).not.toBe('6 → 7');
+          expect(neighbor.deltaLabel).not.toBe('5 → 6');
+          expect(neighbor.genome.segments.length).toBeGreaterThanOrEqual(2);
+          expect(neighbor.genome.segments.length).toBeLessThanOrEqual(6);
+          expect(neighbor.genome.limbPairs.length).toBeGreaterThanOrEqual(1);
+          expect(neighbor.genome.limbPairs.length).toBeLessThanOrEqual(5);
+        }
+      }
+    }
   });
 });

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { calculateFitness, clampGenome, cloneGenome, type BiomorphGenome, type EcosystemConfig } from '../domain';
+import {
+  calculateFitness,
+  clampGenome,
+  cloneGenome,
+  type BiomorphGenome,
+  type EcosystemConfig,
+} from '../domain';
 import { apiClient, type AuthUser } from './apiClient';
 import {
   clearVaultSnapshot,
@@ -41,6 +47,23 @@ function createLocalVaultId(): string {
   return `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function sameVaultEntryList(a: readonly VaultEntry[], b: readonly VaultEntry[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (
+      x.id !== y.id ||
+      x.name !== y.name ||
+      x.updatedAt !== y.updatedAt ||
+      x.localOnly !== y.localOnly
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function useVaultSync({ user }: { user: AuthUser | null }) {
   const [vault, setVault] = useState<VaultState>(() => {
     const saved = loadVaultSnapshot();
@@ -75,6 +98,8 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
 
   // Isolate strictly across logout/switch, hydrate cached same-account entries immediately,
   // pull cloud specimens, and upload any local-only guest/offline saves once.
+  // Deliberately omits vault.entries from deps so concurrent mutations never cancel/duplicate
+  // an in-flight initial upload.
   useEffect(() => {
     const prevUserId = prevUserIdRef.current;
 
@@ -121,10 +146,10 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
 
     const saved = loadVaultSnapshot();
     if (saved && saved.ownerUserId === currentUserId) {
-      const mergedCached = mergeVaultEntries(vault.entries, saved.entries);
+      const mergedCached = mergeVaultEntries(vaultRef.current.entries, saved.entries);
       if (
         vault.ownerUserId !== currentUserId ||
-        mergedCached.length !== vault.entries.length
+        !sameVaultEntryList(vaultRef.current.entries, mergedCached)
       ) {
         const hydrated: VaultState = { ownerUserId: currentUserId, entries: mergedCached };
         vaultRef.current = hydrated;
@@ -145,13 +170,26 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
     apiClient
       .listSpecimens()
       .then(async (res) => {
-        if (!active || seq !== syncSeqRef.current) return;
+        if (!active || seq !== syncSeqRef.current || prevUserIdRef.current !== currentUserId) {
+          return;
+        }
         const serverEntries = res.specimens.map(specimenRecordToVaultEntry);
 
-        // Upload any local-only guest/offline entries created before sign-in
-        const uploadedIds = new Set<string>();
-        const newlyUploaded: VaultEntry[] = [];
+        // Merge server entries right away while keeping any localOnly pending items.
+        const initialCombined = mergeVaultEntries(
+          serverEntries,
+          vaultRef.current.entries.filter((e) => e.localOnly),
+        );
+        const initialNextState: VaultState = { ownerUserId: currentUserId, entries: initialCombined };
+        vaultRef.current = initialNextState;
+        setVault(initialNextState);
+
+        // Upload any local-only guest/offline entries created before sign-in, reconciling
+        // each 201 response immediately as long as the same user is still signed in so
+        // concurrent mutations never discard created server entries or trigger duplicates.
+        let hadUploadError = false;
         for (const item of localPending) {
+          if (prevUserIdRef.current !== currentUserId) return;
           if (uploadingIdsRef.current.has(item.id)) continue;
           uploadingIdsRef.current.add(item.id);
           try {
@@ -165,34 +203,39 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
                 ? null
                 : item.parentSpecimenId,
             });
-            uploadedIds.add(item.id);
-            newlyUploaded.push(specimenRecordToVaultEntry(created.specimen));
+            uploadingIdsRef.current.delete(item.id);
+            if (prevUserIdRef.current !== currentUserId) return;
+            const serverEntry = specimenRecordToVaultEntry(created.specimen);
+            const reconciled = mergeVaultEntries(
+              [serverEntry],
+              vaultRef.current.entries.filter((e) => e.id !== item.id),
+            );
+            const reconciledState: VaultState = { ownerUserId: currentUserId, entries: reconciled };
+            vaultRef.current = reconciledState;
+            setVault(reconciledState);
           } catch {
             uploadingIdsRef.current.delete(item.id);
+            hadUploadError = true;
           }
         }
 
-        if (!active || seq !== syncSeqRef.current) return;
+        if (!active || seq !== syncSeqRef.current || prevUserIdRef.current !== currentUserId) {
+          return;
+        }
         initialSyncDoneRef.current = currentUserId;
-
-        const remainingLocal = vaultRef.current.entries.filter(
-          (e) => e.localOnly && !uploadedIds.has(e.id),
-        );
-        const combined = mergeVaultEntries([...newlyUploaded, ...serverEntries], remainingLocal);
-        const nextState: VaultState = { ownerUserId: currentUserId, entries: combined };
-        vaultRef.current = nextState;
-        setVault(nextState);
-        setSyncState(remainingLocal.length > 0 ? 'error' : 'synced');
+        setSyncState(hadUploadError ? 'error' : 'synced');
       })
       .catch(() => {
-        if (!active || seq !== syncSeqRef.current) return;
+        if (!active || seq !== syncSeqRef.current || prevUserIdRef.current !== currentUserId) {
+          return;
+        }
         setSyncState('error');
       });
 
     return () => {
       active = false;
     };
-  }, [user, vault.ownerUserId, vault.entries]);
+  }, [user, vault.ownerUserId]);
 
   const saveEntry = useCallback(
     async (input: SaveVaultInput): Promise<VaultActionResult> => {
@@ -230,6 +273,9 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
         return { ok: true, entry };
       }
 
+      const activeUserId = user.id;
+      const seq = syncSeqRef.current;
+
       try {
         const res = await apiClient.createSpecimen({
           name,
@@ -241,17 +287,28 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
             ? null
             : (input.parentSpecimenId ?? null),
         });
+        // Guard against logout or account switch while request was in flight.
+        if (prevUserIdRef.current !== activeUserId || syncSeqRef.current !== seq) {
+          return { ok: false, error: 'Session changed before save completed.' };
+        }
         const entry = specimenRecordToVaultEntry(res.specimen);
         const nextEntries = mergeVaultEntries([entry], vaultRef.current.entries);
-        vaultRef.current = { ownerUserId: user.id, entries: nextEntries };
-        setVault((prev) => ({
-          ownerUserId: user.id,
-          entries: mergeVaultEntries([entry], prev.entries),
-        }));
+        vaultRef.current = { ownerUserId: activeUserId, entries: nextEntries };
+        setVault((prev) => {
+          if (prev.ownerUserId !== null && prev.ownerUserId !== activeUserId) return prev;
+          return {
+            ownerUserId: activeUserId,
+            entries: mergeVaultEntries([entry], prev.entries),
+          };
+        });
         setSyncState('synced');
         return { ok: true, entry };
       } catch {
-        // Offline fallback: preserve the specimen locally tagged with user.id
+        // Guard against logout or account switch while request was in flight.
+        if (prevUserIdRef.current !== activeUserId || syncSeqRef.current !== seq) {
+          return { ok: false, error: 'Session changed before save completed.' };
+        }
+        // Offline fallback: preserve the specimen locally tagged with activeUserId.
         const offlineEntry: VaultEntry = {
           id: createLocalVaultId(),
           name,
@@ -266,12 +323,15 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
           updatedAt: now,
         };
         const nextEntries = mergeVaultEntries(vaultRef.current.entries, [offlineEntry]);
-        vaultRef.current = { ownerUserId: user.id, entries: nextEntries };
+        vaultRef.current = { ownerUserId: activeUserId, entries: nextEntries };
         setDirty(true);
-        setVault((prev) => ({
-          ownerUserId: user.id,
-          entries: mergeVaultEntries(prev.entries, [offlineEntry]),
-        }));
+        setVault((prev) => {
+          if (prev.ownerUserId !== null && prev.ownerUserId !== activeUserId) return prev;
+          return {
+            ownerUserId: activeUserId,
+            entries: mergeVaultEntries(prev.entries, [offlineEntry]),
+          };
+        });
         setSyncState('error');
         return { ok: true, entry: offlineEntry };
       }
@@ -302,15 +362,24 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
         return { ok: true, entry: updated };
       }
 
+      const activeUserId = user.id;
+      const seq = syncSeqRef.current;
+
       try {
         const res = await apiClient.updateSpecimen(id, { name });
+        if (prevUserIdRef.current !== activeUserId || syncSeqRef.current !== seq) {
+          return { ok: false, error: 'Session changed before rename completed.' };
+        }
         const updated = specimenRecordToVaultEntry(res.specimen);
         const nextEntries = vaultRef.current.entries.map((e) => (e.id === id ? updated : e));
-        vaultRef.current = { ownerUserId: user.id, entries: nextEntries };
-        setVault((prev) => ({
-          ownerUserId: user.id,
-          entries: prev.entries.map((e) => (e.id === id ? updated : e)),
-        }));
+        vaultRef.current = { ownerUserId: activeUserId, entries: nextEntries };
+        setVault((prev) => {
+          if (prev.ownerUserId !== null && prev.ownerUserId !== activeUserId) return prev;
+          return {
+            ownerUserId: activeUserId,
+            entries: prev.entries.map((e) => (e.id === id ? updated : e)),
+          };
+        });
         return { ok: true, entry: updated };
       } catch (err) {
         return {
@@ -330,6 +399,8 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
       }
 
       if (user && !existing.localOnly) {
+        const activeUserId = user.id;
+        const seq = syncSeqRef.current;
         try {
           await apiClient.deleteSpecimen(id);
         } catch (err) {
@@ -337,6 +408,9 @@ export function useVaultSync({ user }: { user: AuthUser | null }) {
             ok: false,
             error: err instanceof Error ? err.message : 'Could not remove specimen.',
           };
+        }
+        if (prevUserIdRef.current !== activeUserId || syncSeqRef.current !== seq) {
+          return { ok: false, error: 'Session changed before delete completed.' };
         }
       }
 

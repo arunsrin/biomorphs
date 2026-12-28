@@ -103,4 +103,112 @@ describe('useVaultSync', () => {
     expect(result.current.entries).toHaveLength(0);
     expect(result.current.syncState).toBe('local');
   });
+
+  it('prevents in-flight saveEntry from leaking into guest session after logout', async () => {
+    const genome = createGenesisGenome(createSeededRng(21));
+    vi.spyOn(apiClient, 'listSpecimens').mockResolvedValueOnce({ specimens: [] });
+
+    let resolveCreate!: (value: { specimen: ReturnType<typeof makeServerSpecimen> }) => void;
+    const makeServerSpecimen = (name: string) => ({
+      id: 'srv-late',
+      name,
+      genome,
+      biome: BIOME,
+      generation: 3,
+      fitness: 70,
+      parentSpecimenId: null,
+      shareSlug: null,
+      isPublic: false,
+      hasSnapshot: false,
+      snapshotUrl: null,
+      shareUrl: null,
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    vi.spyOn(apiClient, 'createSpecimen').mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ user }: { user: AuthUser | null }) => useVaultSync({ user }),
+      { initialProps: { user: USER_A as AuthUser | null } },
+    );
+    await waitFor(() => expect(result.current.syncState).toBe('synced'));
+
+    let savePromise!: Promise<{ ok: boolean; error?: string }>;
+    act(() => {
+      savePromise = result.current.saveEntry({
+        name: 'Late Specimen',
+        genome,
+        biome: BIOME,
+        generation: 3,
+      });
+    });
+
+    // Logout while POST /api/specimens is still in flight
+    rerender({ user: null });
+    expect(result.current.entries).toHaveLength(0);
+
+    // Late server response resolves -> MUST NOT leak into guest state or storage
+    await act(async () => {
+      resolveCreate({ specimen: makeServerSpecimen('Late Specimen') });
+      const res = await savePromise;
+      expect(res.ok).toBe(false);
+    });
+
+    expect(result.current.entries).toHaveLength(0);
+    expect(loadVaultSnapshot()?.entries ?? []).toHaveLength(0);
+  });
+
+  it('reconciles uploaded localOnly guest entry without dropping 201 or duplicating', async () => {
+    const genome = createGenesisGenome(createSeededRng(33));
+    saveVaultSnapshot({
+      ownerUserId: null,
+      entries: [
+        {
+          id: 'local_guest_1',
+          name: 'Guest Origin',
+          genome,
+          biome: BIOME,
+          generation: 2,
+          fitness: 64,
+          parentSpecimenId: null,
+          shareUrl: null,
+          localOnly: true,
+          createdAt: 500,
+          updatedAt: 500,
+        },
+      ],
+    });
+
+    vi.spyOn(apiClient, 'listSpecimens').mockResolvedValueOnce({ specimens: [] });
+    const createSpy = vi.spyOn(apiClient, 'createSpecimen').mockImplementation(async (payload) => ({
+      specimen: {
+        id: 'srv_origin_1',
+        name: payload.name,
+        genome: payload.genome,
+        biome: payload.biome,
+        generation: payload.generation,
+        fitness: payload.fitness,
+        parentSpecimenId: null,
+        shareSlug: null,
+        isPublic: false,
+        hasSnapshot: false,
+        snapshotUrl: null,
+        shareUrl: null,
+        createdAt: 600,
+        updatedAt: 600,
+      },
+    }));
+
+    const { result } = renderHook(() => useVaultSync({ user: USER_A }));
+
+    await waitFor(() => expect(result.current.syncState).toBe('synced'));
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(result.current.entries).toHaveLength(1);
+    expect(result.current.entries[0]?.id).toBe('srv_origin_1');
+    expect(result.current.entries[0]?.localOnly).toBe(false);
+  });
 });

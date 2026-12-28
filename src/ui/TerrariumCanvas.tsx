@@ -263,7 +263,7 @@ export function TerrariumCanvas({
       ref={canvasRef}
       className="terrarium-canvas"
       role="img"
-      aria-label={`Ambient terrarium displaying ${Math.min(16, specimens.length)} coexistence species`}
+      aria-label={`Ambient terrarium displaying ${Math.min(16, specimens.length)} coexisting species`}
       style={{ width: '100%', height: 'auto', aspectRatio: `${width} / ${height}` }}
     />
   );

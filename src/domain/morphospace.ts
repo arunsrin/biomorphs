@@ -4,6 +4,7 @@ import {
   clampGenome,
   cloneGenome,
   EYE_COUNTS,
+  GENOME_BOUNDS,
   HEAD_APPARATUS_TYPES,
   LIMB_TIP_TYPES,
   MARKINGS_STYLES,
@@ -95,8 +96,11 @@ export function generateMorphospaceNeighbors(
     mutate: (g: BiomorphGenome) => void;
   }> = [];
 
-  // 1. Body segment count (grow or shrink)
-  if (center.segments.length < 7 && (parity === 0 || center.segments.length <= 2)) {
+  // 1. Body segment count (grow or shrink within GENOME_BOUNDS)
+  if (
+    center.segments.length < GENOME_BOUNDS.segments.max &&
+    (parity === 0 || center.segments.length <= GENOME_BOUNDS.segments.min)
+  ) {
     candidates.push({
       id: 'segments-up',
       label: 'Segments',
@@ -115,16 +119,19 @@ export function generateMorphospaceNeighbors(
     candidates.push({
       id: 'segments-down',
       label: 'Segments',
-      deltaLabel: `${center.segments.length} → ${Math.max(1, center.segments.length - 1)}`,
+      deltaLabel: `${center.segments.length} → ${Math.max(GENOME_BOUNDS.segments.min, center.segments.length - 1)}`,
       traitKey: 'segments',
       mutate: (g) => {
-        if (g.segments.length > 1) g.segments.pop();
+        if (g.segments.length > GENOME_BOUNDS.segments.min) g.segments.pop();
       },
     });
   }
 
-  // 2. Limb pair count (add or remove)
-  if (center.limbPairs.length < 6 && (parity === 0 || center.limbPairs.length <= 1)) {
+  // 2. Limb pair count (add or remove within GENOME_BOUNDS)
+  if (
+    center.limbPairs.length < GENOME_BOUNDS.limbPairs.max &&
+    (parity === 0 || center.limbPairs.length <= GENOME_BOUNDS.limbPairs.min)
+  ) {
     candidates.push({
       id: 'limbs-up',
       label: 'Limb pairs',
@@ -146,10 +153,10 @@ export function generateMorphospaceNeighbors(
     candidates.push({
       id: 'limbs-down',
       label: 'Limb pairs',
-      deltaLabel: `${center.limbPairs.length} → ${Math.max(1, center.limbPairs.length - 1)}`,
+      deltaLabel: `${center.limbPairs.length} → ${Math.max(GENOME_BOUNDS.limbPairs.min, center.limbPairs.length - 1)}`,
       traitKey: 'limbPairs',
       mutate: (g) => {
-        if (g.limbPairs.length > 1) g.limbPairs.pop();
+        if (g.limbPairs.length > GENOME_BOUNDS.limbPairs.min) g.limbPairs.pop();
       },
     });
   }
@@ -377,8 +384,8 @@ export function buildPhylogenyLayout(
   // Handle any disconnected cycle components safely
   for (const node of inputNodes) {
     if (!visited.has(node.id)) {
-      nextLane += 1;
-      const endLane = layoutSubtree(node, 0, nextLane);
+      const startLane = visited.size === 0 ? 0 : nextLane + 1;
+      const endLane = layoutSubtree(node, 0, startLane);
       nextLane = Math.max(nextLane, endLane);
     }
   }
