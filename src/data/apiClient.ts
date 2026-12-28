@@ -4,6 +4,12 @@ import type {
   CodexUnlockRecord,
 } from './codexTypes';
 import type {
+  DailyLeaderboardResponse,
+  DailyListResponse,
+  DailyProgressRecord,
+  DailySyncResponse,
+} from './dailyTypes';
+import type {
   LineageListResponse,
   LineageNode,
   LineageSyncResponse,
@@ -92,6 +98,18 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ unlocks }),
     }),
+  getDaily: () => requestJson<DailyListResponse>('/api/daily'),
+  syncDaily: (records: DailyProgressRecord[]) =>
+    requestJson<DailySyncResponse>('/api/daily/sync', {
+      method: 'POST',
+      body: JSON.stringify({ records }),
+    }),
+  getDailyLeaderboard: (dateUtc?: string) =>
+    requestJson<DailyLeaderboardResponse>(
+      dateUtc
+        ? `/api/daily/leaderboard?date=${encodeURIComponent(dateUtc)}`
+        : '/api/daily/leaderboard',
+    ),
   listSpecimens: () => requestJson<{ specimens: SpecimenRecord[] }>('/api/specimens'),
   createSpecimen: (payload: CreateSpecimenPayload) =>
     requestJson<{ specimen: SpecimenRecord }>('/api/specimens', {

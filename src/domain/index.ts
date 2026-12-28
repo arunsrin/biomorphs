@@ -133,3 +133,16 @@ export {
   type CodexEntryId,
   type ConvergentRunCandidate,
 } from './codex';
+
+export {
+  buildStampCalendar,
+  computeResearchStreaks,
+  getDailyChallenge,
+  getUtcDateKey,
+  hashDailySeed,
+  isValidUtcDateKey,
+  shiftUtcDateKey,
+  type DailyChallenge,
+  type ResearchStreakSummary,
+  type StampCalendarDay,
+} from './daily';

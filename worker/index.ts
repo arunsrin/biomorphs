@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { calculateFitness } from '../src/domain';
+import { calculateFitness, getUtcDateKey, isValidUtcDateKey } from '../src/domain';
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -18,6 +18,11 @@ import {
   verifyPassword,
 } from './auth';
 import { listUserCodexUnlocks, parseIncomingCodexUnlocks } from './codex';
+import {
+  listDailyLeaderboard,
+  listUserDailyRecords,
+  parseIncomingDailyRecords,
+} from './daily';
 import { listUserLineageNodes, parseIncomingLineageNodes } from './lineage';
 import {
   buildPublicShareMeta,
@@ -598,6 +603,91 @@ app.post('/api/codex/sync', async (c) => {
 
   const unlocks = await listUserCodexUnlocks(c.env.biomorphs_db, user.id);
   return c.json({ mergedCount, unlocks });
+});
+
+app.get('/api/daily', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const records = await listUserDailyRecords(c.env.biomorphs_db, user.id);
+  return c.json({ records });
+});
+
+app.post('/api/daily/sync', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const body = await readJsonObject(c);
+  if (!body) {
+    return c.json({ error: 'Invalid JSON request body.' }, 400);
+  }
+
+  const parsed = parseIncomingDailyRecords(body.records);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error }, 400);
+  }
+
+  let mergedCount = 0;
+  if (parsed.records.length > 0) {
+    const statements = parsed.records.map((rec) =>
+      c.env.biomorphs_db
+        .prepare(
+          `INSERT INTO daily_progress
+             (user_id, date_utc, biome_seed, best_fitness, generations_used, completed_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, date_utc) DO UPDATE SET
+             biome_seed = excluded.biome_seed,
+             generations_used = CASE
+               WHEN excluded.best_fitness > daily_progress.best_fitness THEN excluded.generations_used
+               WHEN excluded.best_fitness = daily_progress.best_fitness
+                 AND excluded.generations_used < daily_progress.generations_used THEN excluded.generations_used
+               ELSE daily_progress.generations_used
+             END,
+             best_fitness = MAX(daily_progress.best_fitness, excluded.best_fitness),
+             completed_at = CASE
+               WHEN daily_progress.completed_at IS NULL THEN excluded.completed_at
+               WHEN excluded.completed_at IS NULL THEN daily_progress.completed_at
+               ELSE MIN(daily_progress.completed_at, excluded.completed_at)
+             END
+           WHERE excluded.best_fitness > daily_progress.best_fitness
+              OR (excluded.best_fitness = daily_progress.best_fitness
+                  AND excluded.generations_used < daily_progress.generations_used)
+              OR (excluded.completed_at IS NOT NULL
+                  AND (daily_progress.completed_at IS NULL
+                       OR excluded.completed_at < daily_progress.completed_at))`,
+        )
+        .bind(
+          user.id,
+          rec.dateUtc,
+          rec.biomeSeed,
+          rec.bestFitness,
+          rec.generationsUsed,
+          rec.completedAt,
+        ),
+    );
+    const results = await c.env.biomorphs_db.batch(statements);
+    for (const res of results) {
+      mergedCount += res.meta.changes ?? 0;
+    }
+  }
+
+  const records = await listUserDailyRecords(c.env.biomorphs_db, user.id);
+  return c.json({ mergedCount, records });
+});
+
+app.get('/api/daily/leaderboard', async (c) => {
+  const rawDate = c.req.query('date')?.trim();
+  const dateUtc = rawDate ? (isValidUtcDateKey(rawDate) ? rawDate : null) : getUtcDateKey();
+  if (!dateUtc) {
+    return c.json({ error: 'Invalid UTC date parameter (expected YYYY-MM-DD).' }, 400);
+  }
+
+  const entries = await listDailyLeaderboard(c.env.biomorphs_db, dateUtc, 10);
+  return c.json({ dateUtc, entries });
 });
 
 app.get('/api/specimens', async (c) => {

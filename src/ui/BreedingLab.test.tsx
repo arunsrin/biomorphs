@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
 import { clearCodexSnapshot, loadCodexSnapshot, saveCodexSnapshot } from '../data/codexStorage';
+import { clearDailySnapshot, loadDailySnapshot, saveDailySnapshot } from '../data/dailyStorage';
 import { clearSeenFieldNotes, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
@@ -16,6 +17,7 @@ describe('BreedingLab', () => {
     clearGuestLineage();
     clearSeenFieldNotes();
     clearCodexSnapshot();
+    clearDailySnapshot();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -618,5 +620,95 @@ describe('BreedingLab', () => {
     const userBPushedIds = codexSyncSpy.mock.calls.flatMap((c) => c[0].map((u) => u.entryId));
     expect(userBPushedIds).not.toContain('concept:blind-mutation');
     expect(userBPushedIds).not.toContain('concept:convergent-evolution');
+  });
+
+  it('opens Daily Expedition via D shortcut, launches a seeded run, tracks progress, and preserves account cache across reload', async () => {
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValue({
+      dateUtc: '2026-12-28',
+      entries: [],
+    });
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    vi.spyOn(apiClient, 'syncCodex').mockImplementation(async (unlocks) => ({
+      mergedCount: unlocks.length,
+      unlocks,
+    }));
+    const dailySyncSpy = vi.spyOn(apiClient, 'syncDaily').mockImplementation(async (records) => ({
+      mergedCount: records.length,
+      records,
+    }));
+
+    // Pre-seed cached account daily progress before /api/auth/me resolves
+    saveDailySnapshot({
+      ownerUserId: 'daily_u1',
+      records: [
+        {
+          dateUtc: '2026-12-27',
+          biomeSeed: 'daily-2026-12-27',
+          bestFitness: 92,
+          generationsUsed: 8,
+          completedAt: 1700000000000,
+        },
+      ],
+    });
+
+    const { rerender } = render(<BreedingLab user={null} />);
+    expect(loadDailySnapshot()?.ownerUserId).toBe('daily_u1');
+
+    // Open Daily modal via 'D' shortcut and start today's expedition
+    fireEvent.keyDown(window, { key: 'd' });
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Daily Expedition' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Start Daily Expedition/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+    // Sign in as daily_u1 -> pushes cached offline record upward
+    rerender(
+      <BreedingLab
+        user={{ id: 'daily_u1', username: 'elena', displayName: 'Elena', createdAt: 1 }}
+      />,
+    );
+    await waitFor(() => expect(dailySyncSpy).toHaveBeenCalled());
+    const syncedDates = dailySyncSpy.mock.calls.flatMap((c) => c[0].map((r) => r.dateUtc));
+    expect(syncedDates).toContain('2026-12-27');
+  });
+
+  it('clears active daily expedition on New Genesis and across UTC midnight rollover', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 28, 23, 59, 0));
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValue({
+      dateUtc: '2026-12-28',
+      entries: [],
+    });
+
+    try {
+      render(<BreedingLab user={null} />);
+
+      // Start Dec 28 expedition
+      fireEvent.keyDown(window, { key: 'd' });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Start Daily Expedition/i }));
+      expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+      // New Genesis immediately clears the active expedition badge
+      fireEvent.click(screen.getByRole('button', { name: /New Genesis/i }));
+      expect(screen.queryByText(/Daily Goal \d+\+/i)).not.toBeInTheDocument();
+
+      // Restart Dec 28 expedition, then advance past UTC midnight to Dec 29
+      fireEvent.keyDown(window, { key: 'd' });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Start Daily Expedition/i }));
+      expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+      vi.setSystemTime(Date.UTC(2026, 11, 29, 0, 2, 0));
+      // Selecting an offspring triggers re-render on Dec 29; Dec 28's run must NOT credit Dec 29
+      fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+      expect(screen.queryByText(/Daily Goal \d+\+/i)).not.toBeInTheDocument();
+      const saved = loadDailySnapshot();
+      expect(saved?.records.some((r) => r.dateUtc === '2026-12-29')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
