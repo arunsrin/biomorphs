@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
+import { clearSeenFieldNotes } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
 import * as canvasModule from './canvas';
@@ -12,6 +13,7 @@ describe('BreedingLab', () => {
   beforeEach(() => {
     localStorage.clear();
     clearGuestLineage();
+    clearSeenFieldNotes();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -436,5 +438,36 @@ describe('BreedingLab', () => {
     expect(screen.getByText('WILD MUTATION')).toBeInTheDocument();
     const liveRegion = document.querySelector('[aria-live="polite"]');
     expect(liveRegion?.textContent).toMatch(/Offspring A rolled Natural 6: WILD MUTATION/i);
+  });
+
+  it('triggers a contextual Field Note toast on breeding and opens the Trait Why? Inspector & Journal', () => {
+    render(<BreedingLab />);
+
+    expect(screen.getByRole('button', { name: /Field Notes \(0\/9\)/i })).toBeInTheDocument();
+
+    // Selecting an offspring triggers the first unseen contextual Field Note
+    fireEvent.click(screen.getByRole('button', { name: /Select Offspring A/i }));
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Field Notes \(1\/9\)/i })).toBeInTheDocument();
+
+    // Dismissing hides the toast cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Dismiss field note/i }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // Opening Trait Why? via Offspring A button
+    fireEvent.click(screen.getByRole('button', { name: /Inspect why Offspring A scored/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Why\? · Offspring A/i)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Opening Field Notes via 'F' shortcut and verifying count persists
+    fireEvent.keyDown(window, { key: 'f' });
+    expect(screen.getByText('Field Notes Journal')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // Opening Trait Why? via '?' shortcut
+    fireEvent.keyDown(window, { key: '?' });
+    expect(screen.getByText(/Why\? · Champion Gen 1/i)).toBeInTheDocument();
   });
 });

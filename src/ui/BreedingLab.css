@@ -258,11 +258,24 @@
 }
 
 .factor-chip {
+  font-family: inherit;
   font-size: 0.75rem;
+  line-height: 1.25;
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
-  cursor: help;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+button.factor-chip:hover {
+  filter: brightness(1.14);
+}
+
+button.factor-chip:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 .factor-chip.is-pro {
@@ -280,7 +293,14 @@
 .factor-chip.is-more {
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  cursor: default;
+  cursor: pointer;
+}
+
+.why-btn {
+  padding: 0.16rem 0.48rem;
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  border-radius: 999px;
 }
 
 .factor-empty,

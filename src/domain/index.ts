@@ -100,3 +100,19 @@ export {
   type RivalEntity,
   type Vec2,
 } from './ecosystem';
+
+export {
+  buildTraitInspectionReport,
+  FIELD_NOTES,
+  getFieldNote,
+  isFieldNoteId,
+  selectBiomeShiftFieldNote,
+  selectBreedingFieldNote,
+  TOTAL_FIELD_NOTES,
+  type AnatomyTraitInsight,
+  type AxisFactorGroup,
+  type BreedingFieldNoteInput,
+  type FieldNote,
+  type FieldNoteId,
+  type TraitInspectionReport,
+} from './fieldNotes';
