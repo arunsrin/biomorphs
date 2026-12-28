@@ -15,10 +15,11 @@ import {
   type TerrainId,
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
+import { CrossoverPanel } from './CrossoverPanel';
 import { TerrariumCanvas, type TerrariumSpecimen } from './TerrariumCanvas';
 import './CryoVaultModal.css';
 
-export type VaultTabId = 'vault' | 'morphospace' | 'phylogeny' | 'terrarium';
+export type VaultTabId = 'vault' | 'crossover' | 'morphospace' | 'phylogeny' | 'terrarium';
 
 export interface CryoVaultModalProps {
   entries: readonly VaultEntry[];
@@ -47,6 +48,7 @@ const SYNC_COPY: Readonly<Record<VaultSyncStatus, string>> = {
 
 const TABS: readonly { id: VaultTabId; label: string }[] = [
   { id: 'vault', label: 'Cryo-Vault' },
+  { id: 'crossover', label: 'Cross-Breed' },
   { id: 'morphospace', label: 'Biomorph Land' },
   { id: 'phylogeny', label: 'Phylogeny Tree' },
   { id: 'terrarium', label: 'Terrarium' },
@@ -78,6 +80,7 @@ export function CryoVaultModal({
   const [editingName, setEditingName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [crossParentAId, setCrossParentAId] = useState<string | null>(null);
 
   // Biomorph Land (1-mutation morphospace walker)
   const [morphoTrail, setMorphoTrail] = useState<Array<{ genome: BiomorphGenome; label: string }>>([
@@ -464,6 +467,21 @@ export function CryoVaultModal({
                         >
                           Explore
                         </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setActionError(null);
+                            setActionNotice(null);
+                            setEditingId(null);
+                            setEditingName('');
+                            setConfirmDeleteId(null);
+                            setCrossParentAId(entry.id);
+                            setTab('crossover');
+                          }}
+                        >
+                          Cross
+                        </button>
                         {!isEditing && (
                           <button
                             type="button"
@@ -830,6 +848,40 @@ export function CryoVaultModal({
               Saved Cryo-Vault lineages roam peacefully here without predators or timers.
               {entries.length < 2 ? ' Save more champions to populate the terrarium.' : ''}
             </p>
+          </div>
+        )}
+
+        {tab === 'crossover' && (
+          <div
+            id="vault-panel-crossover"
+            role="tabpanel"
+            aria-labelledby="vault-tab-crossover"
+            className="vault-panel"
+          >
+            <CrossoverPanel
+              entries={entries}
+              activeGenome={activeGenome}
+              activeEcosystem={activeEcosystem}
+              activeGeneration={activeGeneration}
+              initialParentAId={crossParentAId}
+              busy={busy}
+              onSaveHybrid={async (input) => {
+                setBusy(true);
+                try {
+                  return await onSaveEntry(input);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onLoadHybrid={(genome, biome, label) => {
+                onLoadSpecimen(genome, biome, label);
+                onClose();
+              }}
+              onStatus={(msg, err) => {
+                setActionNotice(msg);
+                setActionError(err ?? null);
+              }}
+            />
           </div>
         )}
       </div>
