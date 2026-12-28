@@ -48,6 +48,7 @@ import {
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
+import { ClassicWatchmakerModal } from './ClassicWatchmakerModal';
 import { CryoVaultModal } from './CryoVaultModal';
 import { DailyExpeditionModal } from './DailyExpeditionModal';
 import { FieldNoteToast } from './FieldNoteToast';
@@ -483,6 +484,7 @@ export function BreedingLab({
   const [codexOpen, setCodexOpen] = useState(false);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [classicOpen, setClassicOpen] = useState(false);
   const [expedition, setExpedition] = useState<{ runId: string; dateUtc: string } | null>(null);
   const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
   const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
@@ -540,6 +542,15 @@ export function BreedingLab({
 
   const handleCloseVault = useCallback(() => {
     setVaultOpen(false);
+  }, []);
+
+  const handleCloseClassic = useCallback(() => {
+    setClassicOpen(false);
+  }, []);
+
+  const handleOpenClassicExhibit = useCallback(() => {
+    setCodexOpen(false);
+    setClassicOpen(true);
   }, []);
 
   // Refresh discovered notes when returning from the Biosphere overlay (e.g., extinction unlock).
@@ -1140,7 +1151,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen || classicOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1202,6 +1213,7 @@ export function BreedingLab({
     codexOpen,
     dailyOpen,
     vaultOpen,
+    classicOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1634,7 +1646,17 @@ export function BreedingLab({
         <SpeciesCodexModal
           unlocks={codex.unlocks}
           syncState={codex.syncState}
+          onOpenClassicExhibit={handleOpenClassicExhibit}
           onClose={handleCloseCodex}
+        />
+      )}
+
+      {classicOpen && (
+        <ClassicWatchmakerModal
+          modernGenome={state.parent}
+          modernGeneration={state.generation}
+          modernFitness={parentFitness.score}
+          onClose={handleCloseClassic}
         />
       )}
 

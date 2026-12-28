@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CodexUnlockRecord } from '../data/codexTypes';
 import {
+  CLASSIC_EXHIBIT_UNLOCK_THRESHOLD,
   CODEX_CATEGORIES,
   CODEX_ENTRIES,
   TOTAL_CODEX_ENTRIES,
@@ -12,6 +13,7 @@ import './SpeciesCodexModal.css';
 export interface SpeciesCodexModalProps {
   unlocks: readonly CodexUnlockRecord[];
   syncState: SyncStateLabel;
+  onOpenClassicExhibit?: () => void;
   onClose: () => void;
 }
 
@@ -35,6 +37,7 @@ function formatUnlockDate(ts: number): string {
 export function SpeciesCodexModal({
   unlocks,
   syncState,
+  onOpenClassicExhibit,
   onClose,
 }: SpeciesCodexModalProps) {
   const [filter, setFilter] = useState<CategoryFilter>('all');
@@ -181,6 +184,35 @@ export function SpeciesCodexModal({
             <div className="codex-progress-fill" style={{ width: `${pct}%` }} />
           </div>
         </div>
+
+        {onOpenClassicExhibit && (
+          <section className="codex-exhibit-card" aria-label="1986 Watchmaker Exhibit">
+            <div className="codex-exhibit-copy">
+              <span className="codex-exhibit-eyebrow">
+                {unlockedCount >= CLASSIC_EXHIBIT_UNLOCK_THRESHOLD
+                  ? 'Unlocked Exhibit'
+                  : `Unlock at ${CLASSIC_EXHIBIT_UNLOCK_THRESHOLD} Discoveries`}
+              </span>
+              <h3 className="codex-exhibit-title">1986 Watchmaker Exhibit</h3>
+              <p className="codex-exhibit-body">
+                Contrast modern Arthromorphs with Dawkins’s original 9-gene recursive tree sandbox.
+              </p>
+            </div>
+            {unlockedCount >= CLASSIC_EXHIBIT_UNLOCK_THRESHOLD ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onOpenClassicExhibit}
+              >
+                Open Exhibit
+              </button>
+            ) : (
+              <span className="phys-chip">
+                {unlockedCount}/{CLASSIC_EXHIBIT_UNLOCK_THRESHOLD} discovered
+              </span>
+            )}
+          </section>
+        )}
 
         <div className="codex-filters" role="tablist" aria-label="Codex categories">
           <button
