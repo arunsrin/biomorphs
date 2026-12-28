@@ -1,4 +1,9 @@
 import type {
+  CodexListResponse,
+  CodexSyncResponse,
+  CodexUnlockRecord,
+} from './codexTypes';
+import type {
   LineageListResponse,
   LineageNode,
   LineageSyncResponse,
@@ -80,6 +85,12 @@ export const apiClient = {
     requestJson<LineageSyncResponse>('/api/lineage/sync', {
       method: 'POST',
       body: JSON.stringify({ nodes }),
+    }),
+  getCodex: () => requestJson<CodexListResponse>('/api/codex'),
+  syncCodex: (unlocks: CodexUnlockRecord[]) =>
+    requestJson<CodexSyncResponse>('/api/codex/sync', {
+      method: 'POST',
+      body: JSON.stringify({ unlocks }),
     }),
   listSpecimens: () => requestJson<{ specimens: SpecimenRecord[] }>('/api/specimens'),
   createSpecimen: (payload: CreateSpecimenPayload) =>

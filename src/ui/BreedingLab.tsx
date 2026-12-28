@@ -10,6 +10,7 @@ import {
   mergeLineageNodes,
   pruneLineageNodes,
 } from '../data/lineageUtils';
+import { useCodexSync } from '../data/useCodexSync';
 import {
   calculateFitness,
   CLIMATES,
@@ -28,6 +29,7 @@ import {
   TERRAINS,
   THREATS,
   TOTAL_BIOME_COMBINATIONS,
+  TOTAL_CODEX_ENTRIES,
   TOTAL_FIELD_NOTES,
   type BiomorphGenome,
   type EcosystemConfig,
@@ -44,6 +46,7 @@ import { FieldNoteToast } from './FieldNoteToast';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
 import { ShareImportModal } from './ShareImportModal';
+import { SpeciesCodexModal } from './SpeciesCodexModal';
 import { TraitInspectorModal, type InspectorTab } from './TraitInspectorModal';
 import './BreedingLab.css';
 
@@ -469,6 +472,7 @@ export function BreedingLab({
   const [exportError, setExportError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncStateLabel>('local');
   const [shareOpen, setShareOpen] = useState(false);
+  const [codexOpen, setCodexOpen] = useState(false);
   const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
   const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
   const [inspectorTarget, setInspectorTarget] = useState<{
@@ -507,6 +511,10 @@ export function BreedingLab({
 
   const handleCloseInspector = useCallback(() => {
     setInspectorTarget(null);
+  }, []);
+
+  const handleCloseCodex = useCallback(() => {
+    setCodexOpen(false);
   }, []);
 
   // Refresh discovered notes when returning from the Biosphere overlay (e.g., extinction unlock).
@@ -551,6 +559,19 @@ export function BreedingLab({
     [state.nodes, state.activeNodeId],
   );
   const branchCounts = useMemo(() => getBranchChildCounts(state.nodes), [state.nodes]);
+  const convergentCandidates = useMemo(
+    () => state.nodes.map((node) => ({ runId: node.runId, biome: node.biome, fitness: node.fitness })),
+    [state.nodes],
+  );
+  const codex = useCodexSync({
+    user,
+    genome: state.parent,
+    ecosystem: state.ecosystem,
+    fitness: parentFitness,
+    seenFieldNotes: seenNoteIds,
+    convergentCandidates,
+    paused: shortcutsDisabled,
+  });
 
   // Persist lineage locally after user interaction or cloud sync, tagged with ownerUserId.
   useEffect(() => {
@@ -1013,7 +1034,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1041,6 +1062,9 @@ export function BreedingLab({
       } else if (key === 's') {
         event.preventDefault();
         setShareOpen(true);
+      } else if (key === 'c') {
+        event.preventDefault();
+        setCodexOpen(true);
       } else if (key === 'f') {
         event.preventDefault();
         openInspector('parent', 'notes');
@@ -1063,6 +1087,7 @@ export function BreedingLab({
     shortcutsDisabled,
     shareOpen,
     inspectorOpen,
+    codexOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1239,6 +1264,13 @@ export function BreedingLab({
               >
                 Field Notes ({seenNoteIds.size}/{TOTAL_FIELD_NOTES}) <kbd className="key-hint">F</kbd>
               </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setCodexOpen(true)}
+              >
+                Codex ({codex.unlocks.length}/{TOTAL_CODEX_ENTRIES}) <kbd className="key-hint">C</kbd>
+              </button>
               {onEnterBiosphere && (
                 <button
                   type="button"
@@ -1405,8 +1437,9 @@ export function BreedingLab({
           <kbd className="key-hint">2</kbd>/<kbd className="key-hint">→</kbd> B ·{' '}
           <kbd className="key-hint">Q</kbd>/<kbd className="key-hint">W</kbd>/
           <kbd className="key-hint">E</kbd> intensity · <kbd className="key-hint">R</kbd> biome ·{' '}
-          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">F</kbd> notes ·{' '}
-          <kbd className="key-hint">?</kbd> why · <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">C</kbd> codex ·{' '}
+          <kbd className="key-hint">F</kbd> notes · <kbd className="key-hint">?</kbd> why ·{' '}
+          <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
 
@@ -1419,6 +1452,14 @@ export function BreedingLab({
           onClose={() => setShareOpen(false)}
           onImportGenome={(genome) => handleImportGenome(genome)}
           onRequestAuth={onRequestAuth}
+        />
+      )}
+
+      {codexOpen && (
+        <SpeciesCodexModal
+          unlocks={codex.unlocks}
+          syncState={codex.syncState}
+          onClose={handleCloseCodex}
         />
       )}
 

@@ -17,6 +17,7 @@ import {
   validatePassword,
   verifyPassword,
 } from './auth';
+import { listUserCodexUnlocks, parseIncomingCodexUnlocks } from './codex';
 import { listUserLineageNodes, parseIncomingLineageNodes } from './lineage';
 import {
   buildPublicShareMeta,
@@ -534,6 +535,69 @@ app.post('/api/lineage/sync', async (c) => {
 
   const nodes = await listUserLineageNodes(c.env.biomorphs_db, user.id);
   return c.json({ mergedCount, nodes });
+});
+
+app.get('/api/codex', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const unlocks = await listUserCodexUnlocks(c.env.biomorphs_db, user.id);
+  return c.json({ unlocks });
+});
+
+app.post('/api/codex/sync', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+
+  const body = await readJsonObject(c);
+  if (!body) {
+    return c.json({ error: 'Invalid JSON request body.' }, 400);
+  }
+
+  const parsed = parseIncomingCodexUnlocks(body.unlocks);
+  if (!parsed.ok) {
+    return c.json({ error: parsed.error }, 400);
+  }
+
+  let mergedCount = 0;
+  if (parsed.unlocks.length > 0) {
+    const existingRows = await c.env.biomorphs_db
+      .prepare('SELECT entry_id, unlocked_at FROM codex_unlocks WHERE user_id = ?')
+      .bind(user.id)
+      .all<{ entry_id: string; unlocked_at: number }>();
+    const existingMap = new Map<string, number>();
+    for (const row of existingRows.results ?? []) {
+      existingMap.set(row.entry_id, row.unlocked_at);
+    }
+
+    const statements: D1PreparedStatement[] = [];
+    for (const item of parsed.unlocks) {
+      const prevTs = existingMap.get(item.entryId);
+      if (prevTs !== undefined && prevTs <= item.unlockedAt) continue;
+      if (prevTs === undefined) mergedCount += 1;
+      statements.push(
+        c.env.biomorphs_db
+          .prepare(
+            `INSERT INTO codex_unlocks (user_id, entry_id, unlocked_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(user_id, entry_id) DO UPDATE SET
+               unlocked_at = MIN(codex_unlocks.unlocked_at, excluded.unlocked_at)`,
+          )
+          .bind(user.id, item.entryId, item.unlockedAt),
+      );
+    }
+
+    if (statements.length > 0) {
+      await c.env.biomorphs_db.batch(statements);
+    }
+  }
+
+  const unlocks = await listUserCodexUnlocks(c.env.biomorphs_db, user.id);
+  return c.json({ mergedCount, unlocks });
 });
 
 app.get('/api/specimens', async (c) => {

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
+import { clearCodexSnapshot } from '../data/codexStorage';
 import { clearSeenFieldNotes } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
@@ -14,6 +15,7 @@ describe('BreedingLab', () => {
     localStorage.clear();
     clearGuestLineage();
     clearSeenFieldNotes();
+    clearCodexSnapshot();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -469,5 +471,56 @@ describe('BreedingLab', () => {
     // Opening Trait Why? via '?' shortcut
     fireEvent.keyDown(window, { key: '?' });
     expect(screen.getByText(/Why\? · Champion Gen 1/i)).toBeInTheDocument();
+  });
+
+  it('opens Species Codex via button and C shortcut, and syncs unlocks per account on login/logout', async () => {
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    const codexSyncSpy = vi
+      .spyOn(apiClient, 'syncCodex')
+      .mockImplementation(async (unlocks) => ({
+        mergedCount: unlocks.length,
+        unlocks: [
+          ...unlocks,
+          { entryId: 'concept:convergent-evolution', unlockedAt: 1700000000000 },
+        ],
+      }));
+
+    const { rerender } = render(<BreedingLab user={null} />);
+
+    // Guest opens Codex via 'C' shortcut
+    fireEvent.keyDown(window, { key: 'c' });
+    const guestDialog = screen.getByRole('dialog');
+    expect(within(guestDialog).getByRole('heading', { name: 'Species Codex' })).toBeInTheDocument();
+    expect(within(guestDialog).getByText('Saved on device')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Sign in as User A -> merges guest unlocks upward and pulls cloud Convergent Evolution
+    rerender(
+      <BreedingLab
+        user={{ id: 'codex_a', username: 'alice', displayName: 'Alice', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(codexSyncSpy).toHaveBeenCalled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Codex \(/i }));
+    const syncedDialog = screen.getByRole('dialog');
+    await waitFor(() => {
+      expect(within(syncedDialog).getByText('Synced to account')).toBeInTheDocument();
+    });
+    expect(within(syncedDialog).getByText('Convergent Evolution')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // Logout clears account-owned cloud unlocks
+    rerender(<BreedingLab user={null} />);
+    fireEvent.click(screen.getByRole('button', { name: /Codex \(/i }));
+    const logoutDialog = screen.getByRole('dialog');
+    expect(within(logoutDialog).getByText('Saved on device')).toBeInTheDocument();
+    expect(within(logoutDialog).queryByText('Convergent Evolution')).not.toBeInTheDocument();
   });
 });
