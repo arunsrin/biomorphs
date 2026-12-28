@@ -15,6 +15,7 @@ import {
   pruneLineageNodes,
 } from '../data/lineageUtils';
 import { useCodexSync } from '../data/useCodexSync';
+import { useDailySync } from '../data/useDailySync';
 import {
   calculateFitness,
   CLIMATES,
@@ -46,6 +47,7 @@ import {
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
+import { DailyExpeditionModal } from './DailyExpeditionModal';
 import { FieldNoteToast } from './FieldNoteToast';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
@@ -477,6 +479,8 @@ export function BreedingLab({
   const [syncState, setSyncState] = useState<SyncStateLabel>('local');
   const [shareOpen, setShareOpen] = useState(false);
   const [codexOpen, setCodexOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
+  const [expeditionRunId, setExpeditionRunId] = useState<string | null>(null);
   const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
   const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
   const [inspectorTarget, setInspectorTarget] = useState<{
@@ -495,6 +499,8 @@ export function BreedingLab({
   stateRef.current = state;
   const seenNoteIdsRef = useRef(seenNoteIds);
   seenNoteIdsRef.current = seenNoteIds;
+  const expeditionRunIdRef = useRef(expeditionRunId);
+  expeditionRunIdRef.current = expeditionRunId;
 
   const triggerFieldNote = useCallback((noteId: FieldNoteId) => {
     if (seenNoteIdsRef.current.has(noteId)) return;
@@ -519,6 +525,10 @@ export function BreedingLab({
 
   const handleCloseCodex = useCallback(() => {
     setCodexOpen(false);
+  }, []);
+
+  const handleCloseDaily = useCallback(() => {
+    setDailyOpen(false);
   }, []);
 
   // Refresh discovered notes when returning from the Biosphere overlay (e.g., extinction unlock).
@@ -578,6 +588,7 @@ export function BreedingLab({
     convergentCandidates,
     paused: shortcutsDisabled,
   });
+  const daily = useDailySync({ user });
 
   // Persist lineage locally after user interaction or cloud sync, tagged with ownerUserId.
   useEffect(() => {
@@ -607,6 +618,7 @@ export function BreedingLab({
         seenNoteIdsRef.current = new Set();
         setSeenNoteIds(new Set());
         setActiveNoteId(null);
+        setExpeditionRunId(null);
         setState(createFreshGuestState());
       }
       setSyncState('local');
@@ -629,6 +641,7 @@ export function BreedingLab({
       seenNoteIdsRef.current = new Set();
       setSeenNoteIds(new Set());
       setActiveNoteId(null);
+      setExpeditionRunId(null);
       setState(createFreshGuestState());
       setSyncState('syncing');
       return;
@@ -755,6 +768,9 @@ export function BreedingLab({
         alreadySeenIds: seenNoteIdsRef.current,
       });
 
+      const isDailyRun = expeditionRunIdRef.current === snapshot.activeRunId;
+      const earnedStamp = isDailyRun ? daily.recordAttempt(chosenEval.score, nextGen) : false;
+
       const newNodeId = createNodeId('node');
       const createdAt = Date.now();
       setState((prev) => {
@@ -790,6 +806,7 @@ export function BreedingLab({
           isFreshDefault: false,
           announcement:
             `Generation ${gen} selected from Offspring ${choice} (Fitness ${nextScore}).` +
+            (earnedStamp ? ' Daily Expedition stamp earned!' : '') +
             formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, nextScore),
         };
       });
@@ -798,12 +815,15 @@ export function BreedingLab({
         triggerFieldNote(noteId);
       }
     },
-    [triggerFieldNote],
+    [triggerFieldNote, daily],
   );
 
   const rewindToNode = useCallback((node: LineageNode) => {
     setExportStatus(null);
     setExportError(null);
+    if (expeditionRunIdRef.current && node.runId !== expeditionRunIdRef.current) {
+      setExpeditionRunId(null);
+    }
     setState((prev) => {
       const seedCursor = nextRandomSeed(prev.nextSeed + 29);
       const { offspringA, offspringB, nextSeed } = breedPair(
@@ -852,6 +872,7 @@ export function BreedingLab({
   const randomizeBiome = useCallback(() => {
     setExportStatus(null);
     setExportError(null);
+    setExpeditionRunId(null);
     const snapshot = stateRef.current;
     let nextSeed = nextRandomSeed(snapshot.nextSeed + 79);
     let ecosystem = randomEcosystem(createSeededRng(nextSeed));
@@ -895,6 +916,7 @@ export function BreedingLab({
   const handleNewGenesis = useCallback(() => {
     setExportStatus(null);
     setExportError(null);
+    setExpeditionRunId(null);
     const runId = createNodeId('run');
     const rootNodeId = createNodeId('node');
     const createdAt = Date.now();
@@ -932,10 +954,58 @@ export function BreedingLab({
     });
   }, []);
 
+  const handleStartDailyExpedition = useCallback(() => {
+    setExportStatus(null);
+    setExportError(null);
+    const { challenge } = daily;
+    const runId = createNodeId('run');
+    const rootNodeId = createNodeId('node');
+    const createdAt = Date.now();
+    const parent = createGenesisGenome(createSeededRng(challenge.seed));
+    const parentScore = calculateFitness(parent, challenge.ecosystem).score;
+    const rootNode: LineageNode = {
+      id: rootNodeId,
+      runId,
+      parentNodeId: null,
+      generation: 0,
+      genome: parent,
+      biome: challenge.ecosystem,
+      fitness: parentScore,
+      createdAt,
+    };
+
+    setExpeditionRunId(runId);
+    expeditionRunIdRef.current = runId;
+    setDailyOpen(false);
+    daily.recordAttempt(parentScore, 0);
+
+    setState((prev) => {
+      const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, challenge.seed);
+      return {
+        ...prev,
+        generation: 0,
+        parent,
+        parentSeed: challenge.seed,
+        ecosystem: challenge.ecosystem,
+        offspringA,
+        offspringB,
+        nextSeed,
+        activeRunId: runId,
+        activeNodeId: rootNode.id,
+        nodes: [...prev.nodes, rootNode],
+        isFreshDefault: false,
+        announcement:
+          `Started Daily Expedition ${challenge.dateUtc}: reach ${challenge.targetFitness}+ fitness in ${challenge.title}.` +
+          formatCriticalRollAnnouncement(offspringA, offspringB, challenge.ecosystem, parentScore),
+      };
+    });
+  }, [daily]);
+
   const updateBiomeAxis = useCallback(
     <K extends keyof EcosystemConfig>(axis: K, value: EcosystemConfig[K]) => {
       setExportStatus(null);
       setExportError(null);
+      setExpeditionRunId(null);
       const snapshot = stateRef.current;
       const nextEcosystem = { ...snapshot.ecosystem, [axis]: value };
       const prevScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
@@ -998,6 +1068,7 @@ export function BreedingLab({
     (genome: BiomorphGenome, biome?: EcosystemConfig) => {
       setExportStatus(null);
       setExportError(null);
+      setExpeditionRunId(null);
       const runId = createNodeId('run');
       const rootNodeId = createNodeId('node');
       const createdAt = Date.now();
@@ -1048,7 +1119,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1079,6 +1150,9 @@ export function BreedingLab({
       } else if (key === 'c') {
         event.preventDefault();
         setCodexOpen(true);
+      } else if (key === 'd') {
+        event.preventDefault();
+        setDailyOpen(true);
       } else if (key === 'f') {
         event.preventDefault();
         openInspector('parent', 'notes');
@@ -1102,6 +1176,7 @@ export function BreedingLab({
     shareOpen,
     inspectorOpen,
     codexOpen,
+    dailyOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1245,6 +1320,11 @@ export function BreedingLab({
                 {parentFitness.isApexCandidate && (
                   <span className="apex-badge">Apex Candidate</span>
                 )}
+                {expeditionRunId === state.activeRunId && (
+                  <span className="score-pill">
+                    Daily Goal {daily.challenge.targetFitness}+
+                  </span>
+                )}
               </h3>
             </div>
 
@@ -1270,6 +1350,14 @@ export function BreedingLab({
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
                 Share DNA <kbd className="key-hint">S</kbd>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDailyOpen(true)}
+              >
+                Daily{daily.streaks.completedToday ? ' ✓' : daily.streaks.currentStreak > 0 ? ` · ${daily.streaks.currentStreak}d` : ''}{' '}
+                <kbd className="key-hint">D</kbd>
               </button>
               <button
                 type="button"
@@ -1451,9 +1539,9 @@ export function BreedingLab({
           <kbd className="key-hint">2</kbd>/<kbd className="key-hint">→</kbd> B ·{' '}
           <kbd className="key-hint">Q</kbd>/<kbd className="key-hint">W</kbd>/
           <kbd className="key-hint">E</kbd> intensity · <kbd className="key-hint">R</kbd> biome ·{' '}
-          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">C</kbd> codex ·{' '}
-          <kbd className="key-hint">F</kbd> notes · <kbd className="key-hint">?</kbd> why ·{' '}
-          <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">D</kbd> daily ·{' '}
+          <kbd className="key-hint">C</kbd> codex · <kbd className="key-hint">F</kbd> notes ·{' '}
+          <kbd className="key-hint">?</kbd> why · <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
 
@@ -1466,6 +1554,19 @@ export function BreedingLab({
           onClose={() => setShareOpen(false)}
           onImportGenome={(genome) => handleImportGenome(genome)}
           onRequestAuth={onRequestAuth}
+        />
+      )}
+
+      {dailyOpen && (
+        <DailyExpeditionModal
+          challenge={daily.challenge}
+          todayRecord={daily.todayRecord}
+          streaks={daily.streaks}
+          calendar={daily.calendar}
+          isExpeditionActive={expeditionRunId === state.activeRunId}
+          syncState={daily.syncState}
+          onStartExpedition={handleStartDailyExpedition}
+          onClose={handleCloseDaily}
         />
       )}
 

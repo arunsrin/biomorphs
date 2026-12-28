@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
 import { clearCodexSnapshot, loadCodexSnapshot, saveCodexSnapshot } from '../data/codexStorage';
+import { clearDailySnapshot, loadDailySnapshot, saveDailySnapshot } from '../data/dailyStorage';
 import { clearSeenFieldNotes, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
@@ -16,6 +17,7 @@ describe('BreedingLab', () => {
     clearGuestLineage();
     clearSeenFieldNotes();
     clearCodexSnapshot();
+    clearDailySnapshot();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -618,5 +620,59 @@ describe('BreedingLab', () => {
     const userBPushedIds = codexSyncSpy.mock.calls.flatMap((c) => c[0].map((u) => u.entryId));
     expect(userBPushedIds).not.toContain('concept:blind-mutation');
     expect(userBPushedIds).not.toContain('concept:convergent-evolution');
+  });
+
+  it('opens Daily Expedition via D shortcut, launches a seeded run, tracks progress, and preserves account cache across reload', async () => {
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValue({
+      dateUtc: '2026-12-28',
+      entries: [],
+    });
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    vi.spyOn(apiClient, 'syncCodex').mockImplementation(async (unlocks) => ({
+      mergedCount: unlocks.length,
+      unlocks,
+    }));
+    const dailySyncSpy = vi.spyOn(apiClient, 'syncDaily').mockImplementation(async (records) => ({
+      mergedCount: records.length,
+      records,
+    }));
+
+    // Pre-seed cached account daily progress before /api/auth/me resolves
+    saveDailySnapshot({
+      ownerUserId: 'daily_u1',
+      records: [
+        {
+          dateUtc: '2026-12-27',
+          biomeSeed: 'daily-2026-12-27',
+          bestFitness: 92,
+          generationsUsed: 8,
+          completedAt: 1700000000000,
+        },
+      ],
+    });
+
+    const { rerender } = render(<BreedingLab user={null} />);
+    expect(loadDailySnapshot()?.ownerUserId).toBe('daily_u1');
+
+    // Open Daily modal via 'D' shortcut and start today's expedition
+    fireEvent.keyDown(window, { key: 'd' });
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Daily Expedition' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Start Daily Expedition/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/Daily Goal \d+\+/i)).toBeInTheDocument();
+
+    // Sign in as daily_u1 -> pushes cached offline record upward
+    rerender(
+      <BreedingLab
+        user={{ id: 'daily_u1', username: 'elena', displayName: 'Elena', createdAt: 1 }}
+      />,
+    );
+    await waitFor(() => expect(dailySyncSpy).toHaveBeenCalled());
+    const syncedDates = dailySyncSpy.mock.calls.flatMap((c) => c[0].map((r) => r.dateUtc));
+    expect(syncedDates).toContain('2026-12-27');
   });
 });
