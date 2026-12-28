@@ -107,5 +107,58 @@ describe('ShareImportModal', () => {
     expect(exportSpy).toHaveBeenCalledTimes(1);
     expect(uploadSpy).toHaveBeenCalledWith('spec-1', expect.any(Blob));
     expect(screen.getByText('Preview snapshot saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Specimen Name')).toBeDisabled();
+  });
+
+  it('traps Tab focus, closes on Escape, and handles snapshot upload failure gracefully', async () => {
+    const genome = createGenesisGenome(createSeededRng(17));
+    const onClose = vi.fn();
+    vi.spyOn(apiClient, 'createSpecimen').mockResolvedValue({
+      specimen: {
+        id: 'spec-2',
+        name: 'Fallback Hero',
+        genome,
+        biome: BIOME,
+        generation: 2,
+        fitness: 70,
+        parentSpecimenId: null,
+        shareSlug: 'fall123456',
+        isPublic: true,
+        hasSnapshot: false,
+        snapshotUrl: null,
+        shareUrl: '/s/fall123456',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+    vi.spyOn(canvasModule, 'exportBiomorphPngBlob').mockRejectedValue(new Error('Canvas blocked'));
+
+    render(
+      <ShareImportModal
+        genome={genome}
+        ecosystem={BIOME}
+        generation={2}
+        user={{ id: 'u1', username: 'alice', displayName: 'Alice', createdAt: 1 }}
+        onClose={onClose}
+        onImportGenome={vi.fn()}
+      />,
+    );
+
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    expect(closeBtn).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Save & Create Share Link' })).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(closeBtn).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Create Share Link' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/preview snapshot could not be uploaded/i),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearGuestLineage } from './data/lineageStorage';
 import { App } from './App';
@@ -48,6 +48,7 @@ describe('App & AuthModal', () => {
   });
 
   afterEach(() => {
+    window.history.pushState({}, '', '/');
     HTMLCanvasElement.prototype.getContext = origGetContext;
     vi.unstubAllGlobals();
   });
@@ -140,6 +141,68 @@ describe('App & AuthModal', () => {
     // Escape exits cleanly and preserves Generation 1
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Living Biosphere simulation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+  });
+
+  it('clears pendingImport after opening a shared specimen in Breeding Lab so remount preserves progress', async () => {
+    const sharedGenome = (await import('./domain')).createGenesisGenome(
+      (await import('./domain')).createSeededRng(77),
+    );
+    const dna = (await import('./domain')).encodeDna(sharedGenome);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/share/shared9999')) {
+        return new Response(
+          JSON.stringify({
+            specimen: {
+              name: 'Shared Star',
+              creatorUsername: 'darwin_42',
+              creatorDisplayName: 'Charles',
+              genome: sharedGenome,
+              biome: { terrain: 'murky-swamp', climate: 'oxygen-surge', threat: 'apex-stalkers' },
+              generation: 4,
+              fitness: 77,
+              shareSlug: 'shared9999',
+              dna,
+              hasSnapshot: false,
+              snapshotUrl: null,
+              createdAt: 1,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ user: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    window.history.pushState({}, '', '/s/shared9999');
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Shared Star' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Breeding Lab' }));
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+
+    // Breed to Gen 1, navigate back to /s/shared9999, then return home -> must stay at Gen 1
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
+
+    act(() => {
+      window.history.pushState({}, '', '/s/shared9999');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Shared Star' })).toBeInTheDocument();
+    });
+
+    act(() => {
+      window.history.pushState({}, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
     expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
 });

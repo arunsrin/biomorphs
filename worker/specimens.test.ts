@@ -52,6 +52,7 @@ function createMockEnv() {
   const sessions: StoredSession[] = [];
   const specimens: StoredSpecimen[] = [];
   const r2Store = new Map<string, Uint8Array>();
+  let forceNextUpdateSlugCollision = false;
 
   const exec = (sql: string, params: unknown[]) => {
     const q = sql.replace(/\s+/g, ' ').trim();
@@ -144,11 +145,19 @@ function createMockEnv() {
       };
     }
     if (q.startsWith('UPDATE specimens SET name = ?, is_public = ?, share_slug = ?, updated_at = ?')) {
+      const nextSlug = params[2] === null ? null : String(params[2]);
+      if (forceNextUpdateSlugCollision) {
+        forceNextUpdateSlugCollision = false;
+        throw new Error('UNIQUE constraint failed: specimens.share_slug');
+      }
+      if (nextSlug && specimens.some((sp) => sp.share_slug === nextSlug && sp.id !== params[4])) {
+        throw new Error('UNIQUE constraint failed: specimens.share_slug');
+      }
       const row = specimens.find((s) => s.id === params[4] && s.user_id === params[5]);
       if (row) {
         row.name = String(params[0]);
         row.is_public = Number(params[1]);
-        row.share_slug = params[2] === null ? null : String(params[2]);
+        row.share_slug = nextSlug;
         row.updated_at = Number(params[3]);
         return { first: null, results: [], changes: 1 };
       }
@@ -230,7 +239,14 @@ function createMockEnv() {
     } as unknown as Fetcher,
   };
 
-  return { env, r2Store, specimens };
+  return {
+    env,
+    r2Store,
+    specimens,
+    triggerUpdateSlugCollision: () => {
+      forceNextUpdateSlugCollision = true;
+    },
+  };
 }
 
 function cookiePair(setCookie: string | null): string {
@@ -408,5 +424,156 @@ describe('specimens, R2 snapshots & /s/<slug> routes', () => {
     );
     expect(del.status).toBe(200);
     expect(r2Store.size).toBe(0);
+  });
+
+  it('enforces strict genome validation, server-side fitness, PATCH collision retry, bounded PNG uploads, and /s/:slug/ redirects', async () => {
+    const { env, triggerUpdateSlugCollision } = createMockEnv();
+    const reg = await app.request(
+      'https://biomorphs.arunsr.in/api/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'validator_u', password: 'strong-password-3' }),
+      },
+      env,
+    );
+    const cookie = cookiePair(reg.headers.get('set-cookie'));
+
+    // Rejects sparse invalid genome { segments: [{}], limbPairs: [{}] }
+    const badGenome = await app.request(
+      'https://biomorphs.arunsr.in/api/specimens',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Bad Genome',
+          genome: { segments: [{}], limbPairs: [{}] },
+          biome: BIOME,
+          generation: 1,
+          fitness: 50,
+        }),
+      },
+      env,
+    );
+    expect(badGenome.status).toBe(400);
+
+    // Rejects non-numeric generation
+    const badGen = await app.request(
+      'https://biomorphs.arunsr.in/api/specimens',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Bad Gen',
+          genome: SAMPLE_GENOME,
+          biome: BIOME,
+          generation: 'three',
+          fitness: 50,
+        }),
+      },
+      env,
+    );
+    expect(badGen.status).toBe(400);
+
+    // Ignores spoofed client fitness (999) and computes real score server-side
+    const privateRes = await app.request(
+      'https://biomorphs.arunsr.in/api/specimens',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Truthful Fitness',
+          genome: SAMPLE_GENOME,
+          biome: BIOME,
+          generation: 2,
+          fitness: 999,
+          isPublic: false,
+        }),
+      },
+      env,
+    );
+    expect(privateRes.status).toBe(201);
+    const { specimen: priv } = (await privateRes.json()) as {
+      specimen: { id: string; fitness: number; shareSlug: string | null };
+    };
+    expect(priv.fitness).toBeGreaterThanOrEqual(10);
+    expect(priv.fitness).toBeLessThanOrEqual(100);
+    expect(priv.shareSlug).toBeNull();
+
+    // PATCH publish retries on UNIQUE share_slug collision
+    triggerUpdateSlugCollision();
+    const publishedRes = await app.request(
+      `https://biomorphs.arunsr.in/api/specimens/${priv.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ isPublic: true }),
+      },
+      env,
+    );
+    expect(publishedRes.status).toBe(200);
+    const { specimen: pub } = (await publishedRes.json()) as {
+      specimen: { shareSlug: string; isPublic: boolean };
+    };
+    expect(pub.isPublic).toBe(true);
+    expect(pub.shareSlug).toMatch(/^[a-z0-9]{10}$/);
+
+    // Public JSON never leaks user_id or snapshot_r2_key
+    const shareRes = await app.request(
+      `https://biomorphs.arunsr.in/api/share/${pub.shareSlug}`,
+      {},
+      env,
+    );
+    const shareData = (await shareRes.json()) as { specimen: Record<string, unknown> };
+    expect(shareData.specimen).not.toHaveProperty('user_id');
+    expect(shareData.specimen).not.toHaveProperty('snapshot_r2_key');
+
+    // Trailing slash redirects 301 to canonical /s/:slug; nested /s/a/b returns 404 + noindex
+    const slashRes = await app.request(
+      `https://biomorphs.arunsr.in/s/${pub.shareSlug}/`,
+      {},
+      env,
+    );
+    expect(slashRes.status).toBe(301);
+    expect(slashRes.headers.get('location')).toBe(`/s/${pub.shareSlug}`);
+
+    const nestedRes = await app.request('https://biomorphs.arunsr.in/s/foo/bar', {}, env);
+    expect(nestedRes.status).toBe(404);
+    expect(nestedRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(nestedRes.headers.get('cache-control')).toBe('no-store');
+    expect(await nestedRes.text()).toContain('noindex');
+
+    // image/pngfoo -> 415; empty -> 400; >2MB -> 413
+    expect(
+      (
+        await app.request(
+          `https://biomorphs.arunsr.in/api/specimens/${priv.id}/snapshot`,
+          { method: 'PUT', headers: { 'Content-Type': 'image/pngfoo', Cookie: cookie }, body: VALID_PNG },
+          env,
+        )
+      ).status,
+    ).toBe(415);
+
+    expect(
+      (
+        await app.request(
+          `https://biomorphs.arunsr.in/api/specimens/${priv.id}/snapshot`,
+          { method: 'PUT', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: new Uint8Array(0) },
+          env,
+        )
+      ).status,
+    ).toBe(400);
+
+    const oversized = new Uint8Array(2 * 1024 * 1024 + 16);
+    oversized.set(VALID_PNG, 0);
+    expect(
+      (
+        await app.request(
+          `https://biomorphs.arunsr.in/api/specimens/${priv.id}/snapshot`,
+          { method: 'PUT', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: oversized },
+          env,
+        )
+      ).status,
+    ).toBe(413);
   });
 });

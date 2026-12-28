@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../data/apiClient';
 import type { PublicSpecimen } from '../data/specimenTypes';
 import {
@@ -29,6 +29,13 @@ export function SharedSpecimenView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +74,8 @@ export function SharedSpecimenView({
     } catch {
       setCopyStatus(`Could not copy ${label.toLowerCase()}.`);
     }
-    window.setTimeout(() => setCopyStatus(null), 2000);
+    if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setCopyStatus(null), 2000);
   }
 
   async function handleDownloadPng() {

@@ -48,6 +48,10 @@ export function App() {
     [navigateHome],
   );
 
+  const handlePendingImportConsumed = useCallback((token: number) => {
+    setPendingImport((prev) => (prev?.token === token ? null : prev));
+  }, []);
+
   const handleEnterSharedBiosphere = useCallback(
     (genome: BiomorphGenome, ecosystem: EcosystemConfig, generation: number) => {
       setBiosphereLaunch({ genome, ecosystem, generation });
@@ -58,6 +62,7 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       setShareSlug(parseShareSlug(window.location.pathname));
+      setBiosphereLaunch(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -157,6 +162,7 @@ export function App() {
             onEnterBiosphere={setBiosphereLaunch}
             onRequestAuth={() => setAuthOpen(true)}
             pendingImport={pendingImport}
+            onPendingImportConsumed={handlePendingImportConsumed}
           />
         )}
       </div>

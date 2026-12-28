@@ -60,6 +60,8 @@ export interface BreedingLabProps {
   onRequestAuth?: () => void;
   /** One-shot specimen import triggered from a shared /s/<slug> link. */
   pendingImport?: ImportedSpecimenRequest | null;
+  /** Called once pendingImport is applied so parent can clear stale import state. */
+  onPendingImportConsumed?: (token: number) => void;
 }
 
 interface OffspringSlot {
@@ -266,6 +268,7 @@ export function BreedingLab({
   onEnterBiosphere,
   onRequestAuth,
   pendingImport = null,
+  onPendingImportConsumed,
 }: BreedingLabProps) {
   const [state, setState] = useState<LabState>(createInitialLabState);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -675,7 +678,8 @@ export function BreedingLab({
     if (!pendingImport || pendingImport.token === lastImportTokenRef.current) return;
     lastImportTokenRef.current = pendingImport.token;
     handleImportGenome(pendingImport.genome, pendingImport.biome);
-  }, [pendingImport, handleImportGenome]);
+    onPendingImportConsumed?.(pendingImport.token);
+  }, [pendingImport, handleImportGenome, onPendingImportConsumed]);
 
   useEffect(() => {
     if (shortcutsDisabled || shareOpen) return;

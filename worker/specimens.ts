@@ -85,17 +85,38 @@ export function parseBiomeConfig(raw: unknown): EcosystemConfig | null {
   };
 }
 
+const REQUIRED_GENOME_NUMBERS = [
+  'antennaCount',
+  'antennaLength',
+  'antennaCurve',
+  'eyeCount',
+  'eyeSize',
+  'eyeSpacing',
+  'primaryHue',
+  'secondaryHue',
+  'glowHue',
+  'markingsCount',
+  'glowIntensity',
+  'asymmetry',
+] as const;
+
+const REQUIRED_GENOME_STRINGS = ['antennaTip', 'headApparatus', 'markingsStyle'] as const;
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 export function parseGenomePayload(raw: unknown): { ok: true; genome: BiomorphGenome } | { ok: false; error: string } {
   if (!isPlainObject(raw)) {
     return { ok: false, error: 'Genome payload must be an object.' };
   }
-  let rawSize: number;
+  let rawBytes: number;
   try {
-    rawSize = JSON.stringify(raw).length;
+    rawBytes = new TextEncoder().encode(JSON.stringify(raw)).byteLength;
   } catch {
     return { ok: false, error: 'Genome payload is not serializable.' };
   }
-  if (rawSize > MAX_GENOME_JSON_BYTES) {
+  if (rawBytes > MAX_GENOME_JSON_BYTES) {
     return { ok: false, error: 'Genome payload exceeds size limit.' };
   }
   if (!Array.isArray(raw.segments) || raw.segments.length === 0) {
@@ -104,8 +125,44 @@ export function parseGenomePayload(raw: unknown): { ok: true; genome: BiomorphGe
   if (!Array.isArray(raw.limbPairs) || raw.limbPairs.length === 0) {
     return { ok: false, error: 'Genome payload is missing limb pairs.' };
   }
-  if (!raw.segments.every(isPlainObject) || !raw.limbPairs.every(isPlainObject)) {
-    return { ok: false, error: 'Genome segments and limbPairs must contain objects.' };
+  for (const seg of raw.segments) {
+    if (
+      !isPlainObject(seg) ||
+      !isFiniteNumber(seg.width) ||
+      !isFiniteNumber(seg.height) ||
+      !isFiniteNumber(seg.yOffset)
+    ) {
+      return { ok: false, error: 'Genome payload contains an invalid body segment.' };
+    }
+  }
+  for (const limb of raw.limbPairs) {
+    if (
+      !isPlainObject(limb) ||
+      !isFiniteNumber(limb.length1) ||
+      !isFiniteNumber(limb.length2) ||
+      !isFiniteNumber(limb.angle1) ||
+      !isFiniteNumber(limb.angle2) ||
+      !isFiniteNumber(limb.thickness) ||
+      typeof limb.tipType !== 'string'
+    ) {
+      return { ok: false, error: 'Genome payload contains an invalid limb pair.' };
+    }
+  }
+  for (const key of REQUIRED_GENOME_NUMBERS) {
+    if (!isFiniteNumber(raw[key])) {
+      return { ok: false, error: `Genome payload is missing numeric field "${key}".` };
+    }
+  }
+  if (typeof raw.serrations !== 'boolean') {
+    return { ok: false, error: 'Genome field "serrations" must be a boolean.' };
+  }
+  for (const key of REQUIRED_GENOME_STRINGS) {
+    if (typeof raw[key] !== 'string') {
+      return { ok: false, error: `Genome field "${key}" must be a string.` };
+    }
+  }
+  if (raw.allometricGradient !== undefined && !isFiniteNumber(raw.allometricGradient)) {
+    return { ok: false, error: 'Genome field "allometricGradient" must be a finite number.' };
   }
 
   return { ok: true, genome: clampGenome(raw as unknown as BiomorphGenome) };

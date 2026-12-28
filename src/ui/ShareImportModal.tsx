@@ -74,7 +74,12 @@ export function ShareImportModal({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const mountedRef = useRef(true);
+  const dnaTimerRef = useRef<number | null>(null);
+  const linkTimerRef = useRef<number | null>(null);
   const dna = useMemo(() => encodeDna(genome), [genome]);
   const fitness = useMemo(() => calculateFitness(genome, ecosystem), [genome, ecosystem]);
 
@@ -90,15 +95,43 @@ export function ShareImportModal({
   );
 
   useEffect(() => {
+    mountedRef.current = true;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeBtnRef.current?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener('keydown', onKeyDown);
+      if (dnaTimerRef.current !== null) window.clearTimeout(dnaTimerRef.current);
+      if (linkTimerRef.current !== null) window.clearTimeout(linkTimerRef.current);
+      previousFocusRef.current?.focus();
+    };
   }, [onClose]);
 
   const shareUrl = savedSpecimen?.shareUrl
@@ -107,15 +140,23 @@ export function ShareImportModal({
 
   async function handleCopyDna() {
     const ok = await copyTextSafe(dna);
+    if (!mountedRef.current) return;
     setDnaCopyState(ok ? 'copied' : 'failed');
-    window.setTimeout(() => setDnaCopyState('idle'), 2000);
+    if (dnaTimerRef.current !== null) window.clearTimeout(dnaTimerRef.current);
+    dnaTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setDnaCopyState('idle');
+    }, 2000);
   }
 
   async function handleCopyLink() {
     if (!shareUrl) return;
     const ok = await copyTextSafe(shareUrl);
+    if (!mountedRef.current) return;
     setLinkCopyState(ok ? 'copied' : 'failed');
-    window.setTimeout(() => setLinkCopyState('idle'), 2000);
+    if (linkTimerRef.current !== null) window.clearTimeout(linkTimerRef.current);
+    linkTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setLinkCopyState('idle');
+    }, 2000);
   }
 
   async function handleSaveAndShare() {
@@ -139,6 +180,7 @@ export function ShareImportModal({
         isPublic: true,
       });
 
+      if (!mountedRef.current) return;
       let latest = specimen;
       try {
         const blob = await exportBiomorphPngBlob(genome, {
@@ -147,18 +189,23 @@ export function ShareImportModal({
           title: trimmedName,
           subtitle: `Gen ${generation} · Fitness ${fitness.score} · ${getTerrainMeta(ecosystem.terrain).label}`,
         });
+        if (!mountedRef.current) return;
         const uploaded = await apiClient.uploadSpecimenSnapshot(specimen.id, blob);
         latest = uploaded.specimen;
-        setSnapshotNote('Preview snapshot saved.');
+        if (mountedRef.current) setSnapshotNote('Preview snapshot saved.');
       } catch {
-        setSnapshotNote('Share link ready (preview snapshot could not be uploaded).');
+        if (mountedRef.current) {
+          setSnapshotNote('Share link ready (preview snapshot could not be uploaded).');
+        }
       }
 
-      setSavedSpecimen(latest);
+      if (mountedRef.current) setSavedSpecimen(latest);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save specimen.');
+      if (mountedRef.current) {
+        setSaveError(err instanceof Error ? err.message : 'Failed to save specimen.');
+      }
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   }
 
@@ -182,6 +229,7 @@ export function ShareImportModal({
       }}
     >
       <div
+        ref={dialogRef}
         className="share-modal"
         role="dialog"
         aria-modal="true"
@@ -275,6 +323,7 @@ export function ShareImportModal({
                       type="text"
                       className="share-input"
                       maxLength={60}
+                      disabled={saving || savedSpecimen !== null}
                       value={specimenName}
                       onChange={(e) => setSpecimenName(e.target.value)}
                       placeholder="e.g. Swamp Apex MK-II"

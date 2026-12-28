@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { calculateFitness } from '../src/domain';
 import {
   buildSessionCookie,
   clearSessionCookie,
@@ -587,14 +588,18 @@ app.post('/api/specimens', async (c) => {
     return c.json({ error: 'Invalid biome configuration.' }, 400);
   }
 
+  if (
+    body.generation !== undefined &&
+    (typeof body.generation !== 'number' || !Number.isFinite(body.generation) || body.generation < 0)
+  ) {
+    return c.json({ error: 'Generation must be a non-negative finite number.' }, 400);
+  }
   const generation =
-    typeof body.generation === 'number' && Number.isFinite(body.generation)
-      ? Math.max(0, Math.min(100_000, Math.round(body.generation)))
+    typeof body.generation === 'number'
+      ? Math.min(100_000, Math.round(body.generation))
       : 0;
-  const fitness =
-    typeof body.fitness === 'number' && Number.isFinite(body.fitness)
-      ? Math.max(0, Math.min(100, Math.round(body.fitness)))
-      : 0;
+  // Always compute fitness server-side so public share metadata matches actual traits.
+  const fitness = calculateFitness(genomeRes.genome, biome).score;
   const isPublic = body.isPublic === true;
 
   let parentSpecimenId: string | null = null;
@@ -711,6 +716,7 @@ app.patch('/api/specimens/:id', async (c) => {
 
   let nextIsPublic = existing.is_public;
   let nextSlug = existing.share_slug;
+  let allocatedNewSlug = false;
   if (body.isPublic !== undefined) {
     if (typeof body.isPublic !== 'boolean') {
       return c.json({ error: 'isPublic must be a boolean.' }, 400);
@@ -718,17 +724,35 @@ app.patch('/api/specimens/:id', async (c) => {
     nextIsPublic = body.isPublic ? 1 : 0;
     if (body.isPublic && !nextSlug) {
       nextSlug = generateShareSlug();
+      allocatedNewSlug = true;
     }
   }
 
   const now = Date.now();
-  await c.env.biomorphs_db
-    .prepare(
-      `UPDATE specimens SET name = ?, is_public = ?, share_slug = ?, updated_at = ?
-       WHERE id = ? AND user_id = ?`,
-    )
-    .bind(nextName, nextIsPublic, nextSlug, now, id, user.id)
-    .run();
+  let updated = false;
+  for (let attempt = 0; attempt < (allocatedNewSlug ? 3 : 1); attempt += 1) {
+    try {
+      await c.env.biomorphs_db
+        .prepare(
+          `UPDATE specimens SET name = ?, is_public = ?, share_slug = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`,
+        )
+        .bind(nextName, nextIsPublic, nextSlug, now, id, user.id)
+        .run();
+      updated = true;
+      break;
+    } catch (err) {
+      if (allocatedNewSlug && isUniqueConstraintError(err)) {
+        nextSlug = generateShareSlug();
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (!updated) {
+    return c.json({ error: 'Could not allocate a unique share link. Please try again.' }, 409);
+  }
 
   const specimen = rowToSpecimenRecord({
     ...existing,
@@ -763,11 +787,53 @@ app.delete('/api/specimens/:id', async (c) => {
     .run();
 
   if (existing.snapshot_r2_key) {
-    await c.env.biomorphs_assets.delete(existing.snapshot_r2_key).catch(() => {});
+    await c.env.biomorphs_assets.delete(existing.snapshot_r2_key).catch((err) => {
+      console.error('Failed to delete R2 snapshot object:', err);
+    });
   }
 
   return c.json({ ok: true });
 });
+
+async function readBoundedBody(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: 'empty' | 'too-large' }> {
+  if (!body) {
+    return { ok: false, reason: 'empty' };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: 'too-large' };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (total === 0) {
+    return { ok: false, reason: 'empty' };
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes: merged };
+}
 
 app.put('/api/specimens/:id/snapshot', async (c) => {
   const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
@@ -775,9 +841,18 @@ app.put('/api/specimens/:id/snapshot', async (c) => {
     return c.json({ error: 'Authentication required.' }, 401);
   }
 
-  const contentType = (c.req.header('content-type') ?? '').toLowerCase();
-  if (!contentType.startsWith('image/png')) {
+  const rawContentType = c.req.header('content-type') ?? '';
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (mediaType !== 'image/png') {
     return c.json({ error: 'Snapshot upload must be image/png.' }, 415);
+  }
+
+  const rawLength = c.req.header('content-length');
+  if (rawLength !== undefined) {
+    const parsedLength = Number(rawLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_SNAPSHOT_BYTES) {
+      return c.json({ error: 'Snapshot image exceeds 2 MB limit.' }, 413);
+    }
   }
 
   const id = c.req.param('id');
@@ -795,15 +870,14 @@ app.put('/api/specimens/:id/snapshot', async (c) => {
     return c.json({ error: 'Specimen not found.' }, 404);
   }
 
-  const buf = await c.req.arrayBuffer();
-  if (buf.byteLength === 0) {
-    return c.json({ error: 'Snapshot image is empty.' }, 400);
-  }
-  if (buf.byteLength > MAX_SNAPSHOT_BYTES) {
-    return c.json({ error: 'Snapshot image exceeds 2 MB limit.' }, 413);
+  const readResult = await readBoundedBody(c.req.raw.body, MAX_SNAPSHOT_BYTES);
+  if (!readResult.ok) {
+    return readResult.reason === 'too-large'
+      ? c.json({ error: 'Snapshot image exceeds 2 MB limit.' }, 413)
+      : c.json({ error: 'Snapshot image is empty.' }, 400);
   }
 
-  const bytes = new Uint8Array(buf);
+  const bytes = readResult.bytes;
   if (!isValidPngBytes(bytes)) {
     return c.json({ error: 'Uploaded file is not a valid PNG image.' }, 400);
   }
@@ -817,10 +891,17 @@ app.put('/api/specimens/:id/snapshot', async (c) => {
   });
 
   const now = Date.now();
-  await c.env.biomorphs_db
+  const updateRes = await c.env.biomorphs_db
     .prepare('UPDATE specimens SET snapshot_r2_key = ?, updated_at = ? WHERE id = ? AND user_id = ?')
     .bind(r2Key, now, id, user.id)
     .run();
+
+  if (!updateRes.meta.changes) {
+    await c.env.biomorphs_assets.delete(r2Key).catch((err) => {
+      console.error('Failed to clean up orphaned R2 snapshot object:', err);
+    });
+    return c.json({ error: 'Specimen not found.' }, 404);
+  }
 
   const specimen = rowToSpecimenRecord({
     ...existing,
@@ -888,10 +969,8 @@ app.get('/api/share/:slug/image', async (c) => {
   });
 });
 
-app.get('/s/:slug', async (c) => {
-  const slug = c.req.param('slug').toLowerCase();
+async function renderShareHtml(c: Context<{ Bindings: Env }>, slug: string): Promise<Response> {
   const origin = new URL(c.req.url).origin;
-
   const assetResponse = await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), { method: 'GET' }));
   if (!assetResponse.ok) {
     return assetResponse;
@@ -905,7 +984,10 @@ app.get('/s/:slug', async (c) => {
       url: `${origin}/s/${encodeURIComponent(slug)}`,
       noIndex: true,
     });
-    return c.html(missingHtml, 404);
+    return c.html(missingHtml, 404, {
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
   }
 
   const row = await c.env.biomorphs_db
@@ -929,12 +1011,21 @@ app.get('/s/:slug', async (c) => {
       url: `${origin}/s/${encodeURIComponent(slug)}`,
       noIndex: true,
     });
-    return c.html(missingHtml, 404);
+    return c.html(missingHtml, 404, {
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
   }
 
   const injected = injectOpenGraphTags(html, buildPublicShareMeta(specimen, origin));
-  return c.html(injected, 200);
-});
+  return c.html(injected, 200, {
+    'X-Content-Type-Options': 'nosniff',
+  });
+}
+
+app.get('/s/:slug', (c) => renderShareHtml(c, c.req.param('slug').toLowerCase()));
+app.get('/s/:slug/', (c) => c.redirect(`/s/${encodeURIComponent(c.req.param('slug').toLowerCase())}`, 301));
+app.all('/s/*', (c) => renderShareHtml(c, ''));
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
