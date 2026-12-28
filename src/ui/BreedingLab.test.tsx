@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../data/apiClient';
-import { clearSeenFieldNotes } from '../data/fieldNotesStorage';
+import { clearCodexSnapshot, loadCodexSnapshot, saveCodexSnapshot } from '../data/codexStorage';
+import { clearSeenFieldNotes, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import { createGenesisGenome, createSeededRng } from '../domain';
 import * as canvasModule from './canvas';
@@ -14,6 +15,7 @@ describe('BreedingLab', () => {
     localStorage.clear();
     clearGuestLineage();
     clearSeenFieldNotes();
+    clearCodexSnapshot();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
   });
 
@@ -469,5 +471,152 @@ describe('BreedingLab', () => {
     // Opening Trait Why? via '?' shortcut
     fireEvent.keyDown(window, { key: '?' });
     expect(screen.getByText(/Why\? · Champion Gen 1/i)).toBeInTheDocument();
+  });
+
+  it('opens Species Codex via button and C shortcut, and syncs unlocks per account on login/logout', async () => {
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    const codexSyncSpy = vi
+      .spyOn(apiClient, 'syncCodex')
+      .mockImplementation(async (unlocks) => ({
+        mergedCount: unlocks.length,
+        unlocks: [
+          ...unlocks,
+          { entryId: 'concept:convergent-evolution', unlockedAt: 1700000000000 },
+        ],
+      }));
+
+    const { rerender } = render(<BreedingLab user={null} />);
+
+    // Guest opens Codex via 'C' shortcut
+    fireEvent.keyDown(window, { key: 'c' });
+    const guestDialog = screen.getByRole('dialog');
+    expect(within(guestDialog).getByRole('heading', { name: 'Species Codex' })).toBeInTheDocument();
+    expect(within(guestDialog).getByText('Saved on device')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Sign in as User A -> merges guest unlocks upward and pulls cloud Convergent Evolution
+    rerender(
+      <BreedingLab
+        user={{ id: 'codex_a', username: 'alice', displayName: 'Alice', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(codexSyncSpy).toHaveBeenCalled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Codex \(/i }));
+    const syncedDialog = screen.getByRole('dialog');
+    await waitFor(() => {
+      expect(within(syncedDialog).getByText('Synced to account')).toBeInTheDocument();
+    });
+    expect(within(syncedDialog).getByText('Convergent Evolution')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // Logout clears account-owned cloud unlocks
+    rerender(<BreedingLab user={null} />);
+    fireEvent.click(screen.getByRole('button', { name: /Codex \(/i }));
+    const logoutDialog = screen.getByRole('dialog');
+    expect(within(logoutDialog).getByText('Saved on device')).toBeInTheDocument();
+    expect(within(logoutDialog).queryByText('Convergent Evolution')).not.toBeInTheDocument();
+  });
+
+  it('preserves cached account Codex unlocks across reload before auth resolves', async () => {
+    saveCodexSnapshot({
+      ownerUserId: 'codex_reload',
+      unlocks: [{ entryId: 'mouthpart:proboscis', unlockedAt: 1700000000000 }],
+    });
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    const codexSyncSpy = vi.spyOn(apiClient, 'syncCodex').mockImplementation(async (unlocks) => ({
+      mergedCount: unlocks.length,
+      unlocks,
+    }));
+
+    // Initial unauthenticated hydration must NOT overwrite User A's cached offline unlock
+    const { rerender } = render(<BreedingLab user={null} />);
+    expect(loadCodexSnapshot()?.ownerUserId).toBe('codex_reload');
+    expect(loadCodexSnapshot()?.unlocks.map((u) => u.entryId)).toContain('mouthpart:proboscis');
+
+    // Once /api/auth/me resolves to codex_reload, the offline unlock syncs upward
+    rerender(
+      <BreedingLab
+        user={{ id: 'codex_reload', username: 'maya', displayName: 'Maya', createdAt: 1 }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(codexSyncSpy).toHaveBeenCalled();
+    });
+    const pushedIds = codexSyncSpy.mock.calls.flatMap((c) => c[0].map((u) => u.entryId));
+    expect(pushedIds).toContain('mouthpart:proboscis');
+  });
+
+  it('does not leak User A seen Field Notes or convergent runs into User B on account switch', async () => {
+    const biome = {
+      terrain: 'murky-swamp' as const,
+      climate: 'oxygen-surge' as const,
+      threat: 'apex-stalkers' as const,
+    };
+    const genome = createGenesisGenome(createSeededRng(33));
+    saveGuestLineage({
+      ownerUserId: 'user_a',
+      activeRunId: 'run_2',
+      activeNodeId: 'n2',
+      nodes: [
+        {
+          id: 'n1',
+          runId: 'run_1',
+          parentNodeId: null,
+          generation: 1,
+          genome,
+          biome,
+          fitness: 82,
+          createdAt: 1000,
+        },
+        {
+          id: 'n2',
+          runId: 'run_2',
+          parentNodeId: null,
+          generation: 1,
+          genome,
+          biome,
+          fitness: 85,
+          createdAt: 2000,
+        },
+      ],
+    });
+    saveSeenFieldNoteIds(new Set(['blind-mutation']));
+
+    vi.spyOn(apiClient, 'syncLineage').mockImplementation(async (nodes) => ({
+      mergedCount: nodes.length,
+      nodes,
+    }));
+    const codexSyncSpy = vi.spyOn(apiClient, 'syncCodex').mockImplementation(async (unlocks) => ({
+      mergedCount: unlocks.length,
+      unlocks,
+    }));
+
+    const { rerender } = render(
+      <BreedingLab
+        user={{ id: 'user_a', username: 'alice', displayName: 'Alice', createdAt: 1 }}
+      />,
+    );
+    await waitFor(() => expect(codexSyncSpy).toHaveBeenCalled());
+
+    codexSyncSpy.mockClear();
+    rerender(
+      <BreedingLab user={{ id: 'user_b', username: 'bob', displayName: 'Bob', createdAt: 2 }} />,
+    );
+    await waitFor(() => expect(codexSyncSpy).toHaveBeenCalled());
+
+    const userBPushedIds = codexSyncSpy.mock.calls.flatMap((c) => c[0].map((u) => u.entryId));
+    expect(userBPushedIds).not.toContain('concept:blind-mutation');
+    expect(userBPushedIds).not.toContain('concept:convergent-evolution');
   });
 });

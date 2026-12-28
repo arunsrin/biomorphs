@@ -1,0 +1,228 @@
+.codex-modal {
+  width: min(760px, 100%);
+  max-height: min(90dvh, 840px);
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.codex-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.codex-title {
+  margin: 2px 0 0;
+  font-size: 1.25rem;
+  color: var(--text-primary);
+}
+
+.codex-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-close-btn {
+  padding: 4px 10px;
+}
+
+.codex-sync-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.codex-sync-pill.is-synced {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: var(--status-ok-soft);
+  color: var(--status-ok);
+}
+
+.codex-sync-pill.is-syncing {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.codex-sync-pill.is-error {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--status-warn);
+}
+
+.codex-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.codex-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.codex-progress-meta strong {
+  color: var(--text-primary);
+}
+
+.codex-pct {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.codex-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.codex-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-strong), var(--status-ok));
+  transition: width 240ms ease;
+}
+
+.codex-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codex-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.codex-filter-btn.is-active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #082f49;
+}
+
+.codex-filter-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.codex-filter-count {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  opacity: 0.85;
+}
+
+.codex-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.codex-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.62);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.codex-card.is-unlocked {
+  border-left: 3px solid var(--accent-primary);
+}
+
+.codex-card.is-locked {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.codex-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.codex-card-cat {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-primary);
+}
+
+.codex-card.is-locked .codex-card-cat {
+  color: var(--text-muted);
+}
+
+.codex-card-badge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.codex-card.is-unlocked .codex-card-badge {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.codex-card-title {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.codex-card-body {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 520px) {
+  .codex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-progress-fill {
+    transition: none;
+  }
+}

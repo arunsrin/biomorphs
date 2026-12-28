@@ -117,3 +117,19 @@ export {
   type FieldNoteId,
   type TraitInspectionReport,
 } from './fieldNotes';
+
+export {
+  CODEX_CATEGORIES,
+  CODEX_ENTRIES,
+  detectCodexUnlocksForSpecimen,
+  detectConvergentEvolution,
+  fieldNoteIdToCodexId,
+  getCodexEntry,
+  isCodexEntryId,
+  TOTAL_CODEX_ENTRIES,
+  type CodexCategory,
+  type CodexCategoryMeta,
+  type CodexEntry,
+  type CodexEntryId,
+  type ConvergentRunCandidate,
+} from './codex';

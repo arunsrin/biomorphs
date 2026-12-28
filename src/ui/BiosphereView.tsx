@@ -5,11 +5,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { recordCodexUnlocksLocal } from '../data/codexStorage';
 import { markFieldNoteSeen } from '../data/fieldNotesStorage';
 import {
   APEX_FITNESS_THRESHOLD,
   APEX_SURVIVAL_SECONDS,
   createBiosphere,
+  detectCodexUnlocksForSpecimen,
   formatEcosystemTitle,
   getFieldNote,
   setBiosphereTarget,
@@ -212,8 +214,13 @@ export function BiosphereView({
   // Focus & trap Tab inside the Extinction Debrief dialog when open.
   const isExtinct = hud.status === 'extinct' && hud.debrief !== null;
   useEffect(() => {
+    recordCodexUnlocksLocal(detectCodexUnlocksForSpecimen(genome, ecosystem));
+  }, [genome, ecosystem]);
+
+  useEffect(() => {
     if (!isExtinct) return;
     markFieldNoteSeen('selection-pressure');
+    recordCodexUnlocksLocal(['concept:selection-pressure']);
     tryAgainBtnRef.current?.focus();
 
     const handleTrapKey = (event: KeyboardEvent) => {
