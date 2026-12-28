@@ -19,7 +19,7 @@ import {
   getClimateMeta,
   getTerrainMeta,
   getThreatMeta,
-  mutateGenome,
+  mutateGenomeWithRoll,
   randomEcosystem,
   TERRAINS,
   THREATS,
@@ -28,7 +28,9 @@ import {
   type EcosystemConfig,
   type FitnessEvaluation,
   type GenomeChange,
+  type MutationDieFace,
   type MutationIntensity,
+  type MutationRoll,
 } from '../domain';
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
@@ -68,6 +70,7 @@ interface OffspringSlot {
   id: 'A' | 'B';
   genome: BiomorphGenome;
   seed: number;
+  roll: MutationRoll;
 }
 
 interface LabState {
@@ -96,6 +99,115 @@ const INTENSITY_OPTIONS: readonly { id: MutationIntensity; label: string; keyHin
   { id: 'radical', label: 'Radical', keyHint: 'E' },
 ];
 
+type RollCalloutKind = 'breakthrough' | 'wild' | 'error';
+
+interface RollCallout {
+  kind: RollCalloutKind;
+  label: string;
+  sublabel: string;
+}
+
+function classifyRollCallout(roll: MutationRoll, delta: number): RollCallout | null {
+  if (roll.outcome === 'critical-leap') {
+    return delta > 0
+      ? {
+          kind: 'breakthrough',
+          label: 'CRITICAL BREAKTHROUGH!',
+          sublabel: 'Natural 6 · rare leap landed higher',
+        }
+      : {
+          kind: 'wild',
+          label: 'WILD MUTATION',
+          sublabel: 'Natural 6 · bold blind leap',
+        };
+  }
+  if (roll.outcome === 'critical-miss') {
+    return {
+      kind: 'error',
+      label: 'COPY ERROR',
+      sublabel: 'Natural 1 · developmental slip',
+    };
+  }
+  return null;
+}
+
+function formatCriticalRollAnnouncement(
+  offspringA: OffspringSlot,
+  offspringB: OffspringSlot,
+  ecosystem: EcosystemConfig,
+  parentScore: number,
+): string {
+  const parts: string[] = [];
+  for (const slot of [offspringA, offspringB]) {
+    const delta = calculateFitness(slot.genome, ecosystem).score - parentScore;
+    const callout = classifyRollCallout(slot.roll, delta);
+    if (callout) {
+      parts.push(`Offspring ${slot.id} rolled Natural ${slot.roll.die}: ${callout.label}`);
+    }
+  }
+  return parts.length > 0 ? ` ${parts.join('. ')}.` : '';
+}
+
+function formatBiomeShiftRollAnnouncement(
+  offspringA: OffspringSlot,
+  offspringB: OffspringSlot,
+  prevEcosystem: EcosystemConfig,
+  nextEcosystem: EcosystemConfig,
+  prevParentScore: number,
+  nextParentScore: number,
+): string {
+  const parts: string[] = [];
+  for (const slot of [offspringA, offspringB]) {
+    if (slot.roll.outcome !== 'critical-leap') continue;
+    const prevCallout = classifyRollCallout(
+      slot.roll,
+      calculateFitness(slot.genome, prevEcosystem).score - prevParentScore,
+    );
+    const nextCallout = classifyRollCallout(
+      slot.roll,
+      calculateFitness(slot.genome, nextEcosystem).score - nextParentScore,
+    );
+    if (nextCallout && prevCallout?.kind !== nextCallout.kind) {
+      parts.push(`Offspring ${slot.id} Natural 6 is now ${nextCallout.label}`);
+    }
+  }
+  return parts.length > 0 ? ` ${parts.join('. ')}.` : '';
+}
+
+const DIE_PIPS: Record<MutationDieFace, readonly (readonly [number, number])[]> = {
+  1: [[12, 12]],
+  2: [
+    [7.5, 7.5],
+    [16.5, 16.5],
+  ],
+  3: [
+    [7.5, 7.5],
+    [12, 12],
+    [16.5, 16.5],
+  ],
+  4: [
+    [7.5, 7.5],
+    [16.5, 7.5],
+    [7.5, 16.5],
+    [16.5, 16.5],
+  ],
+  5: [
+    [7.5, 7.5],
+    [16.5, 7.5],
+    [12, 12],
+    [7.5, 16.5],
+    [16.5, 16.5],
+  ],
+  6: [
+    [7.5, 6.7],
+    [16.5, 6.7],
+    [7.5, 12],
+    [16.5, 12],
+    [7.5, 17.3],
+    [16.5, 17.3],
+  ],
+};
+
 function nextRandomSeed(current: number): number {
   return (current + 137) % 2147483647;
 }
@@ -107,12 +219,12 @@ function breedPair(
 ): { offspringA: OffspringSlot; offspringB: OffspringSlot; nextSeed: number } {
   const seedA = nextRandomSeed(seedCursor);
   const seedB = nextRandomSeed(seedA + 31);
-  // Blind variation invariant: mutateGenome NEVER receives EcosystemConfig.
-  const genomeA = mutateGenome(parent, intensity, createSeededRng(seedA));
-  const genomeB = mutateGenome(parent, intensity, createSeededRng(seedB));
+  // Blind variation invariant: mutateGenomeWithRoll NEVER receives EcosystemConfig.
+  const resultA = mutateGenomeWithRoll(parent, intensity, createSeededRng(seedA));
+  const resultB = mutateGenomeWithRoll(parent, intensity, createSeededRng(seedB));
   return {
-    offspringA: { id: 'A', genome: genomeA, seed: seedA },
-    offspringB: { id: 'B', genome: genomeB, seed: seedB },
+    offspringA: { id: 'A', genome: resultA.genome, seed: seedA, roll: resultA.roll },
+    offspringB: { id: 'B', genome: resultB.genome, seed: seedB, roll: resultB.roll },
     nextSeed: nextRandomSeed(seedB),
   };
 }
@@ -259,6 +371,43 @@ function DiffChips({ changes }: DiffChipsProps) {
         <span className="diff-chip is-neutral">+{changes.length - shown.length} changes</span>
       )}
     </div>
+  );
+}
+
+interface DieBadgeProps {
+  roll: MutationRoll;
+}
+
+function DieBadge({ roll }: DieBadgeProps) {
+  const tone =
+    roll.outcome === 'critical-leap'
+      ? 'is-d6'
+      : roll.outcome === 'critical-miss'
+        ? 'is-d1'
+        : 'is-normal';
+  const title =
+    roll.outcome === 'critical-leap'
+      ? `Mutation die rolled ${roll.die} (Natural 6 — 2× gene leap)`
+      : roll.outcome === 'critical-miss'
+        ? `Mutation die rolled ${roll.die} (Natural 1 — copy error)`
+        : `Mutation die rolled ${roll.die}`;
+  return (
+    <span className={`die-badge ${tone}`} title={title} aria-label={title}>
+      <svg
+        className="die-svg"
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <rect x="2" y="2" width="20" height="20" rx="5" className="die-face" />
+        {DIE_PIPS[roll.die].map(([cx, cy], idx) => (
+          <circle key={idx} cx={cx} cy={cy} r="2.1" className="die-pip" />
+        ))}
+      </svg>
+      <span className="die-num">{roll.die}</span>
+    </span>
   );
 }
 
@@ -433,7 +582,14 @@ export function BreedingLab({
             nodes: res.nodes,
             ownerUserId: currentUserId,
             isFreshDefault: false,
-            announcement: `Loaded Generation ${latestCloud.generation} from your account.`,
+            announcement:
+              `Loaded Generation ${latestCloud.generation} from your account.` +
+              formatCriticalRollAnnouncement(
+                offspringA,
+                offspringB,
+                latestCloud.biome,
+                calculateFitness(latestCloud.genome, latestCloud.biome).score,
+              ),
           };
         });
         setSyncState('synced');
@@ -485,7 +641,9 @@ export function BreedingLab({
         activeNodeId: newNode.id,
         nodes: [...prev.nodes, newNode],
         isFreshDefault: false,
-        announcement: `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).`,
+        announcement:
+          `Generation ${nextGen} selected from Offspring ${choice} (Fitness ${nextScore}).` +
+          formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, nextScore),
       };
     });
   }, []);
@@ -500,6 +658,7 @@ export function BreedingLab({
         prev.intensity,
         seedCursor,
       );
+      const parentScore = calculateFitness(node.genome, node.biome).score;
       return {
         ...prev,
         generation: node.generation,
@@ -512,7 +671,9 @@ export function BreedingLab({
         activeRunId: node.runId,
         activeNodeId: node.id,
         isFreshDefault: false,
-        announcement: `Rewound to Generation ${node.generation} (Fitness ${node.fitness}). Select an offspring to start a new branch.`,
+        announcement:
+          `Rewound to Generation ${node.generation} (Fitness ${node.fitness}). Select an offspring to start a new branch.` +
+          formatCriticalRollAnnouncement(offspringA, offspringB, node.biome, parentScore),
       };
     });
   }, []);
@@ -521,13 +682,16 @@ export function BreedingLab({
     setState((prev) => {
       if (prev.intensity === intensity) return prev;
       const { offspringA, offspringB, nextSeed } = breedPair(prev.parent, intensity, prev.nextSeed);
+      const parentScore = calculateFitness(prev.parent, prev.ecosystem).score;
       return {
         ...prev,
         intensity,
         offspringA,
         offspringB,
         nextSeed,
-        announcement: `Mutation intensity set to ${intensity}.`,
+        announcement:
+          `Mutation intensity set to ${intensity}.` +
+          formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, parentScore),
       };
     });
   }, []);
@@ -546,11 +710,22 @@ export function BreedingLab({
         nextSeed = nextRandomSeed(nextSeed + 17);
         ecosystem = randomEcosystem(createSeededRng(nextSeed));
       }
+      const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
+      const nextParentScore = calculateFitness(prev.parent, ecosystem).score;
       return {
         ...prev,
         ecosystem,
         nextSeed,
-        announcement: `Biome shifted to ${formatEcosystemTitle(ecosystem)}.`,
+        announcement:
+          `Biome shifted to ${formatEcosystemTitle(ecosystem)}.` +
+          formatBiomeShiftRollAnnouncement(
+            prev.offspringA,
+            prev.offspringB,
+            prev.ecosystem,
+            ecosystem,
+            prevParentScore,
+            nextParentScore,
+          ),
       };
     });
   }, []);
@@ -564,6 +739,7 @@ export function BreedingLab({
     setState((prev) => {
       const parentSeed = nextRandomSeed(prev.nextSeed + 211);
       const parent = createGenesisGenome(createSeededRng(parentSeed));
+      const parentScore = calculateFitness(parent, prev.ecosystem).score;
       const rootNode: LineageNode = {
         id: rootNodeId,
         runId,
@@ -571,7 +747,7 @@ export function BreedingLab({
         generation: 0,
         genome: parent,
         biome: prev.ecosystem,
-        fitness: calculateFitness(parent, prev.ecosystem).score,
+        fitness: parentScore,
         createdAt,
       };
       const { offspringA, offspringB, nextSeed } = breedPair(parent, prev.intensity, parentSeed);
@@ -587,7 +763,9 @@ export function BreedingLab({
         activeNodeId: rootNode.id,
         nodes: [...prev.nodes, rootNode],
         isFreshDefault: false,
-        announcement: `New Genesis specimen created at Generation 0 (seed ${parentSeed}).`,
+        announcement:
+          `New Genesis specimen created at Generation 0 (seed ${parentSeed}).` +
+          formatCriticalRollAnnouncement(offspringA, offspringB, prev.ecosystem, parentScore),
       };
     });
   }, []);
@@ -598,10 +776,21 @@ export function BreedingLab({
       setExportError(null);
       setState((prev) => {
         const ecosystem = { ...prev.ecosystem, [axis]: value };
+        const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
+        const nextParentScore = calculateFitness(prev.parent, ecosystem).score;
         return {
           ...prev,
           ecosystem,
-          announcement: `Biome updated to ${formatEcosystemTitle(ecosystem)}.`,
+          announcement:
+            `Biome updated to ${formatEcosystemTitle(ecosystem)}.` +
+            formatBiomeShiftRollAnnouncement(
+              prev.offspringA,
+              prev.offspringB,
+              prev.ecosystem,
+              ecosystem,
+              prevParentScore,
+              nextParentScore,
+            ),
         };
       });
     },
@@ -643,6 +832,7 @@ export function BreedingLab({
       setState((prev) => {
         const ecosystem = biome ?? prev.ecosystem;
         const parentSeed = nextRandomSeed(prev.nextSeed + 313);
+        const parentScore = calculateFitness(genome, ecosystem).score;
         const rootNode: LineageNode = {
           id: rootNodeId,
           runId,
@@ -650,7 +840,7 @@ export function BreedingLab({
           generation: 0,
           genome,
           biome: ecosystem,
-          fitness: calculateFitness(genome, ecosystem).score,
+          fitness: parentScore,
           createdAt,
         };
         const { offspringA, offspringB, nextSeed } = breedPair(genome, prev.intensity, parentSeed);
@@ -667,7 +857,9 @@ export function BreedingLab({
           activeNodeId: rootNode.id,
           nodes: [...prev.nodes, rootNode],
           isFreshDefault: false,
-          announcement: 'Imported DNA specimen at Generation 0.',
+          announcement:
+            'Imported DNA specimen at Generation 0.' +
+            formatCriticalRollAnnouncement(offspringA, offspringB, ecosystem, parentScore),
         };
       });
     },
@@ -735,19 +927,25 @@ export function BreedingLab({
     state.generation,
   ]);
 
+  const deltaA = fitnessA.score - parentFitness.score;
+  const deltaB = fitnessB.score - parentFitness.score;
   const duelEntries = [
     {
       slot: state.offspringA,
       fitness: fitnessA,
       diff: diffA,
-      delta: fitnessA.score - parentFitness.score,
+      delta: deltaA,
+      callout: classifyRollCallout(state.offspringA.roll, deltaA),
+      rollKey: `${state.activeNodeId}-A-${state.offspringA.seed}`,
       keyHint: '1 / ←',
     },
     {
       slot: state.offspringB,
       fitness: fitnessB,
       diff: diffB,
-      delta: fitnessB.score - parentFitness.score,
+      delta: deltaB,
+      callout: classifyRollCallout(state.offspringB.roll, deltaB),
+      rollKey: `${state.activeNodeId}-B-${state.offspringB.seed}`,
       keyHint: '2 / →',
     },
   ];
@@ -924,12 +1122,18 @@ export function BreedingLab({
 
       {/* 2-Way Offspring Duel */}
       <section className="duel-grid" aria-label="Offspring duel">
-        {duelEntries.map(({ slot, fitness, diff, delta, keyHint }) => (
-          <article key={slot.id} className="duel-card">
+        {duelEntries.map(({ slot, fitness, diff, delta, callout, rollKey, keyHint }) => (
+          <article
+            key={slot.id}
+            className={`duel-card ${callout ? `is-roll-${callout.kind}` : ''}`}
+          >
             <header className="duel-card-header">
               <div>
                 <span className="section-eyebrow">Candidate {slot.id}</span>
-                <h3>Offspring {slot.id}</h3>
+                <div className="duel-title-row">
+                  <h3>Offspring {slot.id}</h3>
+                  <DieBadge key={`${rollKey}-${slot.roll.die}`} roll={slot.roll} />
+                </div>
               </div>
               <div className="duel-score-group">
                 <span className="score-pill is-lg">{fitness.score}</span>
@@ -938,14 +1142,31 @@ export function BreedingLab({
               </div>
             </header>
 
-            <div className="duel-canvas-wrap">
+            {callout && (
+              <div
+                key={`${rollKey}-${callout.kind}-banner`}
+                className={`roll-callout is-${callout.kind}`}
+              >
+                <span className="roll-callout-label">{callout.label}</span>
+                <span className="roll-callout-sub">{callout.sublabel}</span>
+              </div>
+            )}
+
+            <div className={`duel-canvas-wrap ${callout ? `is-roll-${callout.kind}` : ''}`}>
+              {callout && (
+                <span
+                  key={`${rollKey}-${callout.kind}-burst`}
+                  className={`duel-burst is-${callout.kind}`}
+                  aria-hidden="true"
+                />
+              )}
               <BiomorphCanvas
                 genome={slot.genome}
                 width={240}
                 height={240}
                 animated
                 background="transparent"
-                label={`Offspring ${slot.id}, fitness ${fitness.score}`}
+                label={`Offspring ${slot.id}, fitness ${fitness.score}, mutation die ${slot.roll.die}`}
               />
             </div>
 

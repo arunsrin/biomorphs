@@ -41,7 +41,13 @@ export {
   LIMB_TIP_TYPES,
   MARKINGS_STYLES,
   mutateGenome,
+  mutateGenomeWithRoll,
+  rollMutationDie,
   type GenomeChange,
+  type MutationDieFace,
+  type MutationResult,
+  type MutationRoll,
+  type MutationRollOutcome,
 } from './genetics';
 
 export {

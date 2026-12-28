@@ -12,7 +12,9 @@ import {
   formatEcosystemTitle,
   GENOME_BOUNDS,
   mutateGenome,
+  mutateGenomeWithRoll,
   randomEcosystem,
+  rollMutationDie,
   TERRAINS,
   THREATS,
   TOTAL_BIOME_COMBINATIONS,
@@ -91,26 +93,37 @@ describe('pure-TS genetics, fitness & DNA codec (Slice 1.2)', () => {
   });
 
   it('demonstrates cumulative selection ("Mount Improbable") over 25 generations', () => {
-    const rng = createSeededRng(2026);
     const biome: EcosystemConfig = {
       terrain: 'cloud-canopy',
       climate: 'oxygen-surge',
       threat: 'airborne-hunters',
     };
 
-    let current = createGenesisGenome(rng);
-    const initialScore = calculateFitness(current, biome).score;
+    let totalInitial = 0;
+    let totalFinal = 0;
+    const seeds = [2026, 101, 202, 303, 404, 505, 606, 707, 808, 909];
+    for (const seed of seeds) {
+      const rng = createSeededRng(seed);
+      let current = createGenesisGenome(rng);
+      const initialScore = calculateFitness(current, biome).score;
+      let peakScore = initialScore;
 
-    for (let gen = 0; gen < 25; gen += 1) {
-      const a = mutateGenome(current, 'moderate', rng);
-      const b = mutateGenome(current, 'moderate', rng);
-      const scoreA = calculateFitness(a, biome).score;
-      const scoreB = calculateFitness(b, biome).score;
-      current = scoreA >= scoreB ? a : b;
+      for (let gen = 0; gen < 25; gen += 1) {
+        const a = mutateGenome(current, 'moderate', rng);
+        const b = mutateGenome(current, 'moderate', rng);
+        const scoreA = calculateFitness(a, biome).score;
+        const scoreB = calculateFitness(b, biome).score;
+        current = scoreA >= scoreB ? a : b;
+        peakScore = Math.max(peakScore, scoreA, scoreB);
+      }
+
+      const finalScore = calculateFitness(current, biome).score;
+      expect(peakScore).toBeGreaterThan(initialScore);
+      totalInitial += initialScore;
+      totalFinal += finalScore;
     }
 
-    const finalScore = calculateFitness(current, biome).score;
-    expect(finalScore).toBeGreaterThan(initialScore);
+    expect(totalFinal / seeds.length).toBeGreaterThan(totalInitial / seeds.length + 15);
   });
 
   it('produces meaningful genome diffs for Field Notes', () => {
@@ -244,5 +257,79 @@ describe('pure-TS genetics, fitness & DNA codec (Slice 1.2)', () => {
     const val = rng.int(2, 4);
     expect(val).toBeGreaterThanOrEqual(2);
     expect(val).toBeLessThanOrEqual(4);
+  });
+
+  it('rolls deterministic d6 outcomes covering 1-6 and enforces blind invariance on mutateGenomeWithRoll', () => {
+    expect(mutateGenomeWithRoll.length).toBe(3);
+
+    const parent = createGenesisGenome(createSeededRng(42));
+    const resA = mutateGenomeWithRoll(parent, 'moderate', createSeededRng(1337));
+    const resB = mutateGenomeWithRoll(parent, 'moderate', createSeededRng(1337));
+    expect(resA).toEqual(resB);
+    expect(mutateGenome(parent, 'moderate', createSeededRng(1337))).toEqual(resA.genome);
+
+    const counts = new Map<number, number>();
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const r = rollMutationDie(createSeededRng(seed));
+      counts.set(r.die, (counts.get(r.die) ?? 0) + 1);
+      if (r.die === 1) expect(r.outcome).toBe('critical-miss');
+      else if (r.die === 6) expect(r.outcome).toBe('critical-leap');
+      else expect(r.outcome).toBe('normal');
+    }
+    for (const face of [1, 2, 3, 4, 5, 6]) {
+      expect(counts.get(face) ?? 0).toBeGreaterThan(20);
+    }
+  });
+
+  it('amplifies divergence on Natural 6 and applies developmental slip penalties on Natural 1', () => {
+    const parent = createGenesisGenome(createSeededRng(88));
+    let normalDiffSum = 0;
+    let normalCount = 0;
+    let critDiffSum = 0;
+    let critCount = 0;
+    let missAsymSum = 0;
+    let missGlowSum = 0;
+    let normalAsymSum = 0;
+    let normalGlowSum = 0;
+    let missCount = 0;
+
+    const measureDivergence = (a: typeof parent, b: typeof parent): number => {
+      const hueDiff = Math.min(
+        Math.abs(a.primaryHue - b.primaryHue),
+        360 - Math.abs(a.primaryHue - b.primaryHue),
+      );
+      return (
+        Math.abs(a.segments.length - b.segments.length) * 1.5 +
+        Math.abs(a.limbPairs.length - b.limbPairs.length) * 1.5 +
+        Math.abs(a.antennaLength - b.antennaLength) / 10 +
+        Math.abs(a.allometricGradient - b.allometricGradient) * 4 +
+        hueDiff / 45
+      );
+    };
+
+    for (let seed = 1; seed <= 240; seed += 1) {
+      const { genome, roll } = mutateGenomeWithRoll(parent, 'moderate', createSeededRng(seed));
+      const divergence = measureDivergence(parent, genome);
+      if (roll.outcome === 'critical-leap') {
+        critDiffSum += divergence;
+        critCount += 1;
+      } else if (roll.outcome === 'critical-miss') {
+        missAsymSum += genome.asymmetry;
+        missGlowSum += genome.glowIntensity;
+        missCount += 1;
+      } else {
+        normalDiffSum += divergence;
+        normalAsymSum += genome.asymmetry;
+        normalGlowSum += genome.glowIntensity;
+        normalCount += 1;
+      }
+    }
+
+    expect(critCount).toBeGreaterThan(15);
+    expect(missCount).toBeGreaterThan(15);
+    expect(normalCount).toBeGreaterThan(80);
+    expect(critDiffSum / critCount).toBeGreaterThan(normalDiffSum / normalCount);
+    expect(missAsymSum / missCount).toBeGreaterThan(normalAsymSum / normalCount);
+    expect(missGlowSum / missCount).toBeLessThan(normalGlowSum / normalCount);
   });
 });
