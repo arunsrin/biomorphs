@@ -43,6 +43,13 @@ describe('worker/codex validation & D1 sync helpers', () => {
     if (future.ok) {
       expect(future.unlocks[0]?.unlockedAt).toBe(now + 86_400_000);
     }
+
+    // Tiny positive timestamp rounds to >= 1 so D1 listing never drops it
+    const tiny = parseIncomingCodexUnlocks([{ entryId: 'eyes:1', unlockedAt: 0.4 }], now);
+    expect(tiny.ok).toBe(true);
+    if (tiny.ok) {
+      expect(tiny.unlocks[0]?.unlockedAt).toBe(1);
+    }
   });
 
   it('filters unknown D1 rows cleanly when listing user codex unlocks', async () => {

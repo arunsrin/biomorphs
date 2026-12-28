@@ -10,7 +10,7 @@ export function sanitizeCodexUnlock(
   if (!isCodexEntryId(obj.entryId)) return null;
   const ts =
     typeof obj.unlockedAt === 'number' && Number.isFinite(obj.unlockedAt) && obj.unlockedAt > 0
-      ? Math.min(Math.round(obj.unlockedAt), nowMs + 86_400_000)
+      ? Math.max(1, Math.min(Math.round(obj.unlockedAt), nowMs + 86_400_000))
       : nowMs;
   return { entryId: obj.entryId, unlockedAt: ts };
 }

@@ -27,6 +27,19 @@ interface CodexState {
   unlocks: CodexUnlockRecord[];
 }
 
+function sameUnlockList(
+  a: readonly CodexUnlockRecord[],
+  b: readonly CodexUnlockRecord[],
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i]!.entryId !== b[i]!.entryId || a[i]!.unlockedAt !== b[i]!.unlockedAt) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function collectSeedUnlocks(
   genome: BiomorphGenome,
   ecosystem: EcosystemConfig,
@@ -47,6 +60,10 @@ function collectSeedUnlocks(
 
 export interface UseCodexSyncInput {
   user: AuthUser | null;
+  /** Owner ID of the active lineage/lab props so stale user data cannot leak during switches. */
+  sourceOwnerUserId: string | null;
+  /** True while the guest session is still on the untouched default Gen 0 specimen. */
+  sourceIsFreshDefault: boolean;
   genome: BiomorphGenome;
   ecosystem: EcosystemConfig;
   fitness: FitnessEvaluation;
@@ -57,6 +74,8 @@ export interface UseCodexSyncInput {
 
 export function useCodexSync({
   user,
+  sourceOwnerUserId,
+  sourceIsFreshDefault,
   genome,
   ecosystem,
   fitness,
@@ -91,25 +110,32 @@ export function useCodexSync({
   const ackedIdsRef = useRef<Set<string>>(new Set());
   const failedBatchKeyRef = useRef<string | null>(null);
   const syncSeqRef = useRef(0);
+  const justResetForUserRef = useRef<string | null | undefined>(undefined);
+
+  const expectedOwnerId = user?.id ?? null;
+  const sourceMatchesUser = sourceOwnerUserId === expectedOwnerId;
 
   const recordEntries = useCallback((ids: readonly CodexEntryId[]) => {
     if (ids.length === 0) return;
     const now = Date.now();
     const incoming: CodexUnlockRecord[] = ids.map((entryId) => ({ entryId, unlockedAt: now }));
     setCodex((prev) => {
-      const existingIds = new Set(prev.unlocks.map((u) => u.entryId));
-      if (ids.every((id) => existingIds.has(id))) {
+      const merged = mergeCodexUnlocks(prev.unlocks, incoming);
+      if (sameUnlockList(prev.unlocks, merged)) {
         return prev;
       }
-      return {
-        ...prev,
-        unlocks: mergeCodexUnlocks(prev.unlocks, incoming),
-      };
+      return { ...prev, unlocks: merged };
     });
   }, []);
 
-  // Automatically discover traits, biome hazards, Field Note concepts, and convergent evolution.
+  // Automatically discover traits, biome hazards, Field Note concepts, and convergent evolution,
+  // strictly guarded so stale props from a previous account never seed into a new session.
   useEffect(() => {
+    if (!sourceMatchesUser) return;
+    if (justResetForUserRef.current !== undefined && justResetForUserRef.current !== expectedOwnerId) {
+      return;
+    }
+    justResetForUserRef.current = undefined;
     const ids = detectCodexUnlocksForSpecimen(genome, ecosystem, fitness);
     for (const noteId of seenFieldNotes) {
       ids.push(fieldNoteIdToCodexId(noteId));
@@ -118,35 +144,53 @@ export function useCodexSync({
       ids.push('concept:convergent-evolution');
     }
     recordEntries(ids);
-  }, [genome, ecosystem, fitness, seenFieldNotes, convergentCandidates, recordEntries]);
+  }, [
+    sourceMatchesUser,
+    expectedOwnerId,
+    genome,
+    ecosystem,
+    fitness,
+    seenFieldNotes,
+    convergentCandidates,
+    recordEntries,
+  ]);
 
-  // Refresh local unlocks when returning from Biosphere overlay.
+  // Refresh local unlocks when returning from Biosphere overlay (strictly scoped to current owner).
   useEffect(() => {
-    if (paused) return;
+    if (paused || !sourceMatchesUser) return;
     const saved = loadCodexSnapshot();
+    const fromStorage =
+      saved && saved.ownerUserId === expectedOwnerId ? saved.unlocks : [];
     const localNotes = loadSeenFieldNoteIds();
     const fromNotes: CodexUnlockRecord[] = Array.from(localNotes).map((noteId) => ({
       entryId: fieldNoteIdToCodexId(noteId),
       unlockedAt: Date.now(),
     }));
-    const fromStorage = saved && (saved.ownerUserId == null || saved.ownerUserId === user?.id) ? saved.unlocks : [];
     if (fromStorage.length === 0 && fromNotes.length === 0) return;
     setCodex((prev) => {
+      if (prev.ownerUserId !== expectedOwnerId) return prev;
       const merged = mergeCodexUnlocks(prev.unlocks, [...fromStorage, ...fromNotes]);
-      if (merged.length === prev.unlocks.length) return prev;
+      if (sameUnlockList(prev.unlocks, merged)) return prev;
       return { ...prev, unlocks: merged };
     });
-  }, [paused, user?.id]);
+  }, [paused, sourceMatchesUser, expectedOwnerId]);
 
-  // Persist locally tagged with ownerUserId.
+  // Persist locally tagged with ownerUserId, without overwriting a signed-in user's cached
+  // offline unlocks during unauthenticated initial hydration before /api/auth/me resolves.
   useEffect(() => {
+    if (codex.ownerUserId === null) {
+      if (sourceIsFreshDefault) return;
+      const existing = loadCodexSnapshot();
+      if (existing && existing.ownerUserId !== null) return;
+    }
     saveCodexSnapshot({
       ownerUserId: codex.ownerUserId,
       unlocks: codex.unlocks,
     });
-  }, [codex.ownerUserId, codex.unlocks]);
+  }, [codex.ownerUserId, codex.unlocks, sourceIsFreshDefault]);
 
-  // Sync guest unlocks upward on sign-in, pull cloud unlocks, and isolate across logout/account switch.
+  // Sync guest/offline unlocks upward on sign-in, pull cloud unlocks, and strictly isolate
+  // across logout and account switches without seeding from stale props.
   useEffect(() => {
     const prevUserId = prevUserIdRef.current;
 
@@ -157,15 +201,9 @@ export function useCodexSync({
         initialSyncDoneRef.current = null;
         ackedIdsRef.current.clear();
         failedBatchKeyRef.current = null;
+        justResetForUserRef.current = null;
         clearCodexSnapshot();
-        const seeded = collectSeedUnlocks(
-          genome,
-          ecosystem,
-          fitness,
-          seenFieldNotes,
-          convergentCandidates,
-        );
-        setCodex({ ownerUserId: null, unlocks: seeded });
+        setCodex({ ownerUserId: null, unlocks: [] });
       }
       setSyncState('local');
       return;
@@ -182,15 +220,9 @@ export function useCodexSync({
       initialSyncDoneRef.current = null;
       ackedIdsRef.current.clear();
       failedBatchKeyRef.current = null;
+      justResetForUserRef.current = currentUserId;
       clearCodexSnapshot();
-      const seeded = collectSeedUnlocks(
-        genome,
-        ecosystem,
-        fitness,
-        seenFieldNotes,
-        convergentCandidates,
-      );
-      setCodex({ ownerUserId: currentUserId, unlocks: seeded });
+      setCodex({ ownerUserId: currentUserId, unlocks: [] });
       setSyncState('syncing');
       return;
     }
@@ -198,7 +230,21 @@ export function useCodexSync({
     prevUserIdRef.current = currentUserId;
 
     const isInitialSync = initialSyncDoneRef.current !== currentUserId;
-    const unacked = codex.unlocks.filter((item) => !ackedIdsRef.current.has(item.entryId));
+    let candidateUnlocks = codex.unlocks;
+
+    if (isInitialSync) {
+      const saved = loadCodexSnapshot();
+      if (saved && saved.ownerUserId === currentUserId) {
+        // Restore same-account offline unlocks captured before reload and push them upward.
+        candidateUnlocks = mergeCodexUnlocks(saved.unlocks, candidateUnlocks);
+      } else if (saved && saved.ownerUserId !== null && saved.ownerUserId !== currentUserId) {
+        // Never leak another account's cached unlocks.
+        clearCodexSnapshot();
+        candidateUnlocks = [];
+      }
+    }
+
+    const unacked = candidateUnlocks.filter((item) => !ackedIdsRef.current.has(item.entryId));
 
     if (!isInitialSync && unacked.length === 0) {
       return;
@@ -232,10 +278,14 @@ export function useCodexSync({
           if (prev.ownerUserId !== null && prev.ownerUserId !== currentUserId) {
             return prev;
           }
-          return {
-            ownerUserId: currentUserId,
-            unlocks: mergeCodexUnlocks(prev.unlocks, res.unlocks),
-          };
+          const merged = mergeCodexUnlocks(
+            mergeCodexUnlocks(prev.unlocks, candidateUnlocks),
+            res.unlocks,
+          );
+          if (prev.ownerUserId === currentUserId && sameUnlockList(prev.unlocks, merged)) {
+            return prev;
+          }
+          return { ownerUserId: currentUserId, unlocks: merged };
         });
         setSyncState('synced');
       })
@@ -248,7 +298,7 @@ export function useCodexSync({
     return () => {
       active = false;
     };
-  }, [user, codex.unlocks, codex.ownerUserId, genome, ecosystem, fitness, seenFieldNotes, convergentCandidates]);
+  }, [user, codex.unlocks, codex.ownerUserId]);
 
   return {
     unlocks: codex.unlocks,

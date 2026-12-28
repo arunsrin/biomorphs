@@ -186,6 +186,8 @@ export function SpeciesCodexModal({
           <button
             type="button"
             role="tab"
+            id="codex-tab-all"
+            aria-controls="codex-tabpanel"
             aria-selected={filter === 'all'}
             className={`codex-filter-btn ${filter === 'all' ? 'is-active' : ''}`}
             onClick={() => setFilter('all')}
@@ -199,6 +201,8 @@ export function SpeciesCodexModal({
                 key={cat.id}
                 type="button"
                 role="tab"
+                id={`codex-tab-${cat.id}`}
+                aria-controls="codex-tabpanel"
                 aria-selected={filter === cat.id}
                 className={`codex-filter-btn ${filter === cat.id ? 'is-active' : ''}`}
                 onClick={() => setFilter(cat.id)}
@@ -212,31 +216,37 @@ export function SpeciesCodexModal({
           })}
         </div>
 
-        <ul className="codex-grid" aria-label="Codex entries">
-          {visibleEntries.map((entry) => {
-            const unlockedAt = unlockedById.get(entry.id);
-            const unlocked = unlockedAt !== undefined;
-            const categoryLabel =
-              CODEX_CATEGORIES.find((c) => c.id === entry.category)?.label ?? entry.category;
-            return (
-              <li
-                key={entry.id}
-                className={`codex-card ${unlocked ? 'is-unlocked' : 'is-locked'}`}
-              >
-                <div className="codex-card-head">
-                  <span className="codex-card-cat">{categoryLabel}</span>
-                  <span className="codex-card-badge">
-                    {unlocked ? formatUnlockDate(unlockedAt) || 'Discovered' : 'Locked'}
-                  </span>
-                </div>
-                <h3 className="codex-card-title">
-                  {unlocked ? entry.title : 'Undiscovered Entry'}
-                </h3>
-                <p className="codex-card-body">{unlocked ? entry.summary : entry.hint}</p>
-              </li>
-            );
-          })}
-        </ul>
+        <div
+          id="codex-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`codex-tab-${filter}`}
+        >
+          <ul className="codex-grid" aria-label="Codex entries">
+            {visibleEntries.map((entry) => {
+              const unlockedAt = unlockedById.get(entry.id);
+              const unlocked = unlockedAt !== undefined;
+              const categoryLabel =
+                CODEX_CATEGORIES.find((c) => c.id === entry.category)?.label ?? entry.category;
+              return (
+                <li
+                  key={entry.id}
+                  className={`codex-card ${unlocked ? 'is-unlocked' : 'is-locked'}`}
+                >
+                  <div className="codex-card-head">
+                    <span className="codex-card-cat">{categoryLabel}</span>
+                    <span className="codex-card-badge">
+                      {unlocked ? formatUnlockDate(unlockedAt) || 'Discovered' : 'Locked'}
+                    </span>
+                  </div>
+                  <h3 className="codex-card-title">
+                    {unlocked ? entry.title : 'Undiscovered Entry'}
+                  </h3>
+                  <p className="codex-card-body">{unlocked ? entry.summary : entry.hint}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </div>
   );

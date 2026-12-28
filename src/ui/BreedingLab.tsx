@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from '../data/apiClient';
-import { loadSeenFieldNoteIds, saveSeenFieldNoteIds } from '../data/fieldNotesStorage';
+import {
+  clearSeenFieldNotes,
+  loadSeenFieldNoteIds,
+  saveSeenFieldNoteIds,
+} from '../data/fieldNotesStorage';
 import { clearGuestLineage, loadGuestLineage, saveGuestLineage } from '../data/lineageStorage';
 import type { LineageNode } from '../data/lineageTypes';
 import {
@@ -565,6 +569,8 @@ export function BreedingLab({
   );
   const codex = useCodexSync({
     user,
+    sourceOwnerUserId: state.ownerUserId,
+    sourceIsFreshDefault: state.isFreshDefault,
     genome: state.parent,
     ecosystem: state.ecosystem,
     fitness: parentFitness,
@@ -597,6 +603,10 @@ export function BreedingLab({
         ackedNodeIdsRef.current.clear();
         failedBatchKeyRef.current = null;
         clearGuestLineage();
+        clearSeenFieldNotes();
+        seenNoteIdsRef.current = new Set();
+        setSeenNoteIds(new Set());
+        setActiveNoteId(null);
         setState(createFreshGuestState());
       }
       setSyncState('local');
@@ -615,6 +625,10 @@ export function BreedingLab({
       ackedNodeIdsRef.current.clear();
       failedBatchKeyRef.current = null;
       clearGuestLineage();
+      clearSeenFieldNotes();
+      seenNoteIdsRef.current = new Set();
+      setSeenNoteIds(new Set());
+      setActiveNoteId(null);
       setState(createFreshGuestState());
       setSyncState('syncing');
       return;

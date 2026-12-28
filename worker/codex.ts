@@ -1,4 +1,4 @@
-import { isCodexEntryId, TOTAL_CODEX_ENTRIES } from '../src/domain';
+import { isCodexEntryId } from '../src/domain';
 import type { CodexUnlockRecord } from '../src/data/codexTypes';
 import { sanitizeCodexUnlock } from '../src/data/codexUtils';
 
@@ -48,10 +48,9 @@ export async function listUserCodexUnlocks(
       `SELECT user_id, entry_id, unlocked_at
        FROM codex_unlocks
        WHERE user_id = ?
-       ORDER BY unlocked_at ASC, entry_id ASC
-       LIMIT ?`,
+       ORDER BY unlocked_at ASC, entry_id ASC`,
     )
-    .bind(userId, TOTAL_CODEX_ENTRIES + 20)
+    .bind(userId)
     .all<CodexUnlockRow>();
 
   const rows = result.results ?? [];
