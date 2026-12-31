@@ -106,4 +106,43 @@ describe('wildEvolution', () => {
     stepWildSimulation(updated, 0.1);
     expect(updated.timeSec).toBe(t);
   });
+
+  it('strictly enforces maxPopulation even when all organisms are ready to reproduce', () => {
+    const sim = createWildSimulation({ ecosystem: SWAMP, seed: 313, founderCount: 14 });
+    // Clone up to exact carrying capacity and prime every organism to reproduce simultaneously.
+    const template = sim.organisms[0]!;
+    while (sim.organisms.length < MAX_WILD_POPULATION) {
+      sim.organisms.push({ ...template, id: sim.nextEntityId++, genome: template.genome });
+    }
+    sim.hazards = [];
+    for (const org of sim.organisms) {
+      org.energy = 135;
+      org.reproCooldown = 0;
+    }
+
+    stepWildSimulation(sim, 0.05);
+    expect(sim.organisms.length).toBeLessThanOrEqual(MAX_WILD_POPULATION);
+    expect(sim.births).toBe(0);
+  });
+
+  it('updates peakGeneration even on record-fitness births and clamps non-finite/large dt', () => {
+    const sim = createWildSimulation({ ecosystem: SWAMP, seed: 808, founderCount: 6 });
+    const startT = sim.timeSec;
+    stepWildSimulation(sim, Number.NaN);
+    expect(sim.timeSec).toBe(startT);
+    stepWildSimulation(sim, 99);
+    expect(sim.timeSec).toBeCloseTo(startT + 0.1, 6);
+
+    // Force a birth with fitness guaranteed to beat bestEverFitness.
+    sim.hazards = [];
+    sim.bestEverFitness = 0;
+    sim.peakGeneration = 0;
+    const org = sim.organisms[0]!;
+    org.generation = 4;
+    org.energy = 135;
+    org.reproCooldown = 0;
+    stepWildSimulation(sim, 0.05);
+    expect(sim.bestEverGeneration).toBe(5);
+    expect(sim.peakGeneration).toBe(5);
+  });
 });

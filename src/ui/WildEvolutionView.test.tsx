@@ -63,6 +63,16 @@ describe('WildEvolutionView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Biosphere' }));
     expect(onEnterBiosphere).toHaveBeenCalledTimes(1);
 
+    // Modifier keys, repeat, and editable targets do not trigger speed/pause shortcuts
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+    expect(screen.getByRole('button', { name: '8×' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(screen.getByLabelText('Wild terrain'), { key: '1' });
+    expect(screen.getByRole('button', { name: '8×' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(window, { key: ' ', repeat: true });
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
+
     // Escape exits cleanly
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onBackToLab).toHaveBeenCalledTimes(1);

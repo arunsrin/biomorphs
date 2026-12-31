@@ -460,8 +460,8 @@ export function getWildSummary(state: WildSimulationState): WildSummary {
 }
 
 /**
- * Advances the simulation by `dt` seconds (mutates a shallow-cloned state copy
- * for fast 60fps Canvas loops without excessive allocations).
+ * Advances the simulation by `dt` seconds, mutating `state` in place and returning it
+ * for zero-churn 60fps Canvas loops.
  */
 export function stepWildSimulation(
   state: WildSimulationState,
@@ -539,6 +539,7 @@ export function stepWildSimulation(
   const newborns: WildOrganism[] = [];
   const survivors: WildOrganism[] = [];
   const consumedFoodIds = new Set<number>();
+  let projectedPop = state.organisms.length;
 
   for (const org of state.organisms) {
     org.age += dt;
@@ -639,6 +640,7 @@ export function stepWildSimulation(
     // Starvation or old age (capped cleanly so older lineages cycle out).
     if (org.energy <= 0 || org.age > 110) {
       state.deaths += 1;
+      projectedPop -= 1;
       pushEvent(
         state,
         'death',
@@ -648,11 +650,10 @@ export function stepWildSimulation(
     }
 
     // Autonomous reproduction with BLIND mutation (never passes EcosystemConfig!).
-    const totalPop = survivors.length + newborns.length + 1;
     if (
       org.energy >= REPRODUCTION_ENERGY_THRESHOLD &&
       org.reproCooldown <= 0 &&
-      totalPop < state.maxPopulation
+      projectedPop < state.maxPopulation
     ) {
       const childEnergy = org.energy * 0.48;
       org.energy *= 0.52;
@@ -677,6 +678,7 @@ export function stepWildSimulation(
       );
       newborns.push(child);
       state.births += 1;
+      projectedPop += 1;
 
       if (child.fitness > state.bestEverFitness) {
         state.bestEverFitness = child.fitness;
@@ -688,7 +690,8 @@ export function stepWildSimulation(
           'milestone',
           `New wild record! Gen ${child.generation} reached ${child.fitness} fit (d6=${mutation.roll.die}).`,
         );
-      } else if (child.generation > state.peakGeneration) {
+      }
+      if (child.generation > state.peakGeneration) {
         state.peakGeneration = child.generation;
       }
     }

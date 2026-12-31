@@ -7,6 +7,7 @@ import {
   DEFAULT_WILD_BOUNDS,
   formatEcosystemTitle,
   getWildSummary,
+  MAX_WILD_POPULATION,
   randomEcosystem,
   setWildMutationIntensity,
   shiftWildBiome,
@@ -37,6 +38,12 @@ const INTENSITY_OPTIONS: readonly { id: MutationIntensity; label: string }[] = [
   { id: 'moderate', label: 'Moderate' },
   { id: 'radical', label: 'Radical' },
 ];
+
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target.isContentEditable;
+}
 
 interface HudSnapshot {
   status: WildSimulationState['status'];
@@ -126,16 +133,17 @@ export function WildEvolutionView({
   onEnterBiosphere,
 }: WildEvolutionViewProps) {
   const seedCounterRef = useRef(918273);
-  const simRef = useRef<WildSimulationState>(
-    createWildSimulation({
+  const simRef = useRef<WildSimulationState | null>(null);
+  if (simRef.current === null) {
+    simRef.current = createWildSimulation({
       ecosystem: initialEcosystem,
       seedGenome: initialGenome,
       intensity: 'moderate',
       seed: seedCounterRef.current,
-    }),
-  );
+    });
+  }
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [hud, setHud] = useState<HudSnapshot>(() => snapshotFromState(simRef.current));
+  const [hud, setHud] = useState<HudSnapshot>(() => snapshotFromState(simRef.current!));
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEED_OPTIONS)[number]>(2);
 
@@ -148,7 +156,13 @@ export function WildEvolutionView({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onBackToLab();
-      } else if (event.key === ' ' && !(event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(event.target.tagName))) {
+        return;
+      }
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isEditableShortcutTarget(event.target)) return;
+
+      if (event.key === ' ') {
+        if (event.target instanceof HTMLElement && event.target.tagName === 'BUTTON') return;
         event.preventDefault();
         setPaused((prev) => !prev);
       } else if (event.key === '1') {
@@ -169,10 +183,13 @@ export function WildEvolutionView({
     let rafId = 0;
     let lastMs = performance.now();
     let hudAccum = 0;
+    let lastRenderedTime = -1;
+    let lastRenderedSim: WildSimulationState | null = null;
 
     const renderCanvas = () => {
       const canvas = canvasRef.current;
-      if (!canvas) return;
+      const sim = simRef.current;
+      if (!canvas || !sim) return;
       const dpr = getEffectiveDpr();
       const targetW = Math.round(DEFAULT_WILD_BOUNDS.width * dpr);
       const targetH = Math.round(DEFAULT_WILD_BOUNDS.height * dpr);
@@ -184,8 +201,10 @@ export function WildEvolutionView({
       if (!ctx) return;
       ctx.save();
       ctx.scale(dpr, dpr);
-      drawWildFrame(ctx, simRef.current, DEFAULT_WILD_BOUNDS.width, DEFAULT_WILD_BOUNDS.height);
+      drawWildFrame(ctx, sim, DEFAULT_WILD_BOUNDS.width, DEFAULT_WILD_BOUNDS.height);
       ctx.restore();
+      lastRenderedTime = sim.timeSec;
+      lastRenderedSim = sim;
     };
 
     renderCanvas();
@@ -193,22 +212,23 @@ export function WildEvolutionView({
     const loop = (nowMs: number) => {
       const elapsed = Math.min(0.1, Math.max(0, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
+      const sim = simRef.current;
 
-      if (!pausedRef.current && simRef.current.status === 'running') {
+      if (sim && !pausedRef.current && sim.status === 'running') {
         const substeps = speedRef.current;
         const stepDt = Math.min(0.05, elapsed);
         for (let i = 0; i < substeps; i += 1) {
-          stepWildSimulation(simRef.current, stepDt);
-          if (simRef.current.organisms.length === 0) break;
+          stepWildSimulation(sim, stepDt);
+          if (sim.organisms.length === 0) break;
         }
-      }
-
-      renderCanvas();
-
-      hudAccum += elapsed;
-      if (hudAccum >= 0.25) {
-        hudAccum = 0;
-        setHud(snapshotFromState(simRef.current));
+        renderCanvas();
+        hudAccum += elapsed;
+        if (hudAccum >= 0.25 || sim.organisms.length === 0) {
+          hudAccum = 0;
+          setHud(snapshotFromState(sim));
+        }
+      } else if (sim && (sim !== lastRenderedSim || sim.timeSec !== lastRenderedTime)) {
+        renderCanvas();
       }
 
       rafId = window.requestAnimationFrame(loop);
@@ -222,11 +242,12 @@ export function WildEvolutionView({
 
   const handleRestart = useCallback(
     (useChampionSeed: boolean) => {
+      const current = simRef.current!;
       seedCounterRef.current += 104729;
       simRef.current = createWildSimulation({
-        ecosystem: simRef.current.ecosystem,
+        ecosystem: current.ecosystem,
         seedGenome: useChampionSeed ? initialGenome : undefined,
-        intensity: simRef.current.intensity,
+        intensity: current.intensity,
         seed: seedCounterRef.current,
       });
       setPaused(false);
@@ -237,24 +258,25 @@ export function WildEvolutionView({
   );
 
   const handleIntensity = useCallback((intensity: MutationIntensity) => {
-    simRef.current = setWildMutationIntensity(simRef.current, intensity);
+    simRef.current = setWildMutationIntensity(simRef.current!, intensity);
     setHud(snapshotFromState(simRef.current));
   }, []);
 
   const handleBiomeShift = useCallback((nextEcosystem: EcosystemConfig) => {
-    simRef.current = shiftWildBiome(simRef.current, nextEcosystem);
+    simRef.current = shiftWildBiome(simRef.current!, nextEcosystem);
     setHud(snapshotFromState(simRef.current));
     playSound('biome-shift');
   }, []);
 
   const handleRandomizeBiome = useCallback(() => {
+    const current = simRef.current!;
     seedCounterRef.current += 7919;
     const rng = createSeededRng(seedCounterRef.current);
     let next = randomEcosystem(rng);
     if (
-      next.terrain === simRef.current.ecosystem.terrain &&
-      next.climate === simRef.current.ecosystem.climate &&
-      next.threat === simRef.current.ecosystem.threat
+      next.terrain === current.ecosystem.terrain &&
+      next.climate === current.ecosystem.climate &&
+      next.threat === current.ecosystem.threat
     ) {
       next = randomEcosystem(createSeededRng(seedCounterRef.current + 31));
     }
@@ -272,7 +294,7 @@ export function WildEvolutionView({
     [hud.history],
   );
   const popPath = useMemo(
-    () => buildLinePath(hud.history, (s) => s.population, 28, sparkW, sparkH),
+    () => buildLinePath(hud.history, (s) => s.population, MAX_WILD_POPULATION, sparkW, sparkH),
     [hud.history],
   );
 
@@ -443,7 +465,7 @@ export function WildEvolutionView({
           <div className="wild-stats-grid" aria-label="Population statistics">
             <div className="wild-stat-card">
               <span className="wild-stat-label">Population</span>
-              <span className="wild-stat-value">{hud.population} / 28</span>
+              <span className="wild-stat-value">{hud.population} / {MAX_WILD_POPULATION}</span>
             </div>
             <div className="wild-stat-card">
               <span className="wild-stat-label">Avg Fitness</span>
