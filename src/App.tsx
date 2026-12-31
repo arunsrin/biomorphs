@@ -11,6 +11,7 @@ import {
 } from './ui/BreedingLab';
 import { GalleryModal } from './ui/GalleryModal';
 import { SharedSpecimenView } from './ui/SharedSpecimenView';
+import { WildEvolutionView } from './ui/WildEvolutionView';
 import './App.css';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -40,6 +41,7 @@ export function App() {
   );
   const [pendingImport, setPendingImport] = useState<ImportedSpecimenRequest | null>(null);
   const [biosphereLaunch, setBiosphereLaunch] = useState<BiosphereLaunchConfig | null>(null);
+  const [wildLaunch, setWildLaunch] = useState<BiosphereLaunchConfig | null>(null);
   const authVersionRef = useRef(0);
   const importTokenRef = useRef(0);
 
@@ -65,6 +67,10 @@ export function App() {
     setBiosphereLaunch(null);
   }, []);
 
+  const handleBackFromWild = useCallback(() => {
+    setWildLaunch(null);
+  }, []);
+
   const navigateHome = useCallback(() => {
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
@@ -87,6 +93,7 @@ export function App() {
       importTokenRef.current += 1;
       setPendingImport({ genome, biome, token: importTokenRef.current });
       setGalleryOpen(false);
+      setWildLaunch(null);
       navigateHome();
     },
     [navigateHome],
@@ -99,6 +106,7 @@ export function App() {
   const handleEnterSharedBiosphere = useCallback(
     (genome: BiomorphGenome, ecosystem: EcosystemConfig, generation: number) => {
       setGalleryOpen(false);
+      setWildLaunch(null);
       setBiosphereLaunch({ genome, ecosystem, generation });
     },
     [],
@@ -108,6 +116,7 @@ export function App() {
     const onPopState = () => {
       setShareSlug(parseShareSlug(window.location.pathname));
       setBiosphereLaunch(null);
+      setWildLaunch(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -153,10 +162,12 @@ export function App() {
   }
 
   const inBiosphere = biosphereLaunch !== null;
+  const inWild = wildLaunch !== null;
+  const inOverlay = inBiosphere || inWild;
 
   return (
     <main className="app-shell">
-      <div inert={inBiosphere} aria-hidden={inBiosphere || undefined}>
+      <div inert={inOverlay} aria-hidden={inOverlay || undefined}>
         <header className="topbar">
           <div className="brand" role={shareSlug ? 'button' : undefined} tabIndex={shareSlug ? 0 : undefined} onClick={shareSlug ? navigateHome : undefined} onKeyDown={shareSlug ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigateHome(); } } : undefined} style={shareSlug ? { cursor: 'pointer' } : undefined}>
             <span className="brand-mark" aria-hidden="true">
@@ -219,9 +230,10 @@ export function App() {
           />
         ) : (
           <BreedingLab
-            shortcutsDisabled={authOpen || inBiosphere || galleryOpen}
+            shortcutsDisabled={authOpen || inOverlay || galleryOpen}
             user={user}
             onEnterBiosphere={setBiosphereLaunch}
+            onEnterWild={setWildLaunch}
             onRequestAuth={() => setAuthOpen(true)}
             pendingImport={pendingImport}
             onPendingImportConsumed={handlePendingImportConsumed}
@@ -235,6 +247,16 @@ export function App() {
           ecosystem={biosphereLaunch.ecosystem}
           generation={biosphereLaunch.generation}
           onBackToLab={handleBackToLab}
+        />
+      )}
+
+      {wildLaunch && (
+        <WildEvolutionView
+          initialGenome={wildLaunch.genome}
+          initialEcosystem={wildLaunch.ecosystem}
+          onBackToLab={handleBackFromWild}
+          onSendToLab={handleOpenSharedInLab}
+          onEnterBiosphere={handleEnterSharedBiosphere}
         />
       )}
 
