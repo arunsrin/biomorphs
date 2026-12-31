@@ -65,6 +65,7 @@ import { FieldNoteToast } from './FieldNoteToast';
 import { LineageStrip, type SyncStateLabel } from './LineageStrip';
 import { MountImprobableChart } from './MountImprobableChart';
 import { MutagenBar } from './MutagenBar';
+import { PosterStudioModal } from './PosterStudioModal';
 import { ShareImportModal } from './ShareImportModal';
 import { SpeciesCodexModal } from './SpeciesCodexModal';
 import { TraitInspectorModal, type InspectorTab } from './TraitInspectorModal';
@@ -513,6 +514,7 @@ export function BreedingLab({
   const [vaultOpen, setVaultOpen] = useState(false);
   const [classicOpen, setClassicOpen] = useState(false);
   const [cosmeticsOpen, setCosmeticsOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const defaultEntitlements = useMemo(() => createFreeDefaultEntitlementRepository(), []);
   const [cosmeticConfig, setCosmeticConfig] = useState<CosmeticStyleConfig>(() =>
     loadCosmeticConfig(createFreeDefaultEntitlementRepository()),
@@ -582,6 +584,10 @@ export function BreedingLab({
 
   const handleCloseCosmetics = useCallback(() => {
     setCosmeticsOpen(false);
+  }, []);
+
+  const handleClosePoster = useCallback(() => {
+    setPosterOpen(false);
   }, []);
 
   const handleApplyCosmetics = useCallback(
@@ -1332,7 +1338,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen || classicOpen || cosmeticsOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen || classicOpen || cosmeticsOpen || posterOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1403,6 +1409,7 @@ export function BreedingLab({
     vaultOpen,
     classicOpen,
     cosmeticsOpen,
+    posterOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1618,6 +1625,13 @@ export function BreedingLab({
                 onClick={() => setCosmeticsOpen(true)}
               >
                 Styles
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setPosterOpen(true)}
+              >
+                Poster
               </button>
               {onEnterWild && (
                 <button
@@ -1901,6 +1915,20 @@ export function BreedingLab({
           entitlements={defaultEntitlements}
           onApply={handleApplyCosmetics}
           onClose={handleCloseCosmetics}
+        />
+      )}
+
+      {posterOpen && (
+        <PosterStudioModal
+          genome={state.parent}
+          ecosystem={state.ecosystem}
+          generation={state.generation}
+          lineage={activePath}
+          initialCosmetics={cosmeticConfig}
+          entitlements={defaultEntitlements}
+          user={user}
+          onRequestAuth={onRequestAuth}
+          onClose={handleClosePoster}
         />
       )}
 

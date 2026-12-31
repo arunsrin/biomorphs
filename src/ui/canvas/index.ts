@@ -33,3 +33,13 @@ export {
   drawCosmeticUnderlay,
   drawStudioBackdrop,
 } from './cosmeticLayers';
+
+export {
+  drawPoster,
+  exportPosterPngBlob,
+  POSTER_DIMENSIONS,
+  sampleLineageMilestones,
+  type DrawPosterOptions,
+  type PosterLineageItem,
+  type PosterTemplateId,
+} from './posterRenderer';
