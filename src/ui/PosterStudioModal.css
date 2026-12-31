@@ -120,7 +120,7 @@
   margin: 0;
   padding: 0.45rem 0.65rem;
   border-radius: var(--radius-sm);
-  background: rgba(52, 211, 153, 0.14);
+  background: var(--status-ok-soft);
   color: var(--status-ok);
   font-size: 0.8rem;
 }

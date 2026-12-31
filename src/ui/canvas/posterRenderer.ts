@@ -44,8 +44,9 @@ export function sampleLineageMilestones(
   lineage: readonly PosterLineageItem[],
   maxCount = 6,
 ): PosterLineageItem[] {
+  if (maxCount <= 0) return [];
   if (lineage.length <= maxCount) return lineage.slice();
-  if (maxCount <= 1) return [lineage[lineage.length - 1]!];
+  if (maxCount === 1) return [lineage[lineage.length - 1]!];
   if (maxCount === 2) return [lineage[0]!, lineage[lineage.length - 1]!];
 
   const picked: PosterLineageItem[] = [];
@@ -133,8 +134,9 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
   const backdrop = options.studioBackdrop ?? 'studio';
   const cosmeticStyle = options.cosmeticStyle ?? 'none';
   const palette = getPosterPalette(backdrop, options.genome.glowHue);
-  const safeTitle = truncateText(options.title || `Biomorph Gen ${options.generation}`, 44);
+  const safeTitle = truncateText(options.title.trim() || `Biomorph Gen ${options.generation}`, 44);
   const biomeTitle = formatEcosystemTitle(options.ecosystem);
+  const maxHeaderWidth = width - 140;
 
   ctx.save();
   drawStudioBackdrop(ctx, width, height, backdrop, options.genome.glowHue);
@@ -147,15 +149,15 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.accent;
     ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('BIOMORPHS  ·  FIELD SPECIMEN PLATE', width / 2, 92);
+    ctx.fillText('BIOMORPHS  ·  FIELD SPECIMEN PLATE', width / 2, 92, maxHeaderWidth);
 
     ctx.fillStyle = palette.inkPrimary;
     ctx.font = '700 54px Inter, system-ui, sans-serif';
-    ctx.fillText(safeTitle, width / 2, 158);
+    ctx.fillText(safeTitle, width / 2, 158, maxHeaderWidth);
 
     ctx.fillStyle = palette.inkSecondary;
     ctx.font = '500 22px Inter, system-ui, sans-serif';
-    ctx.fillText(`Generation ${options.generation}  ·  ${biomeTitle}`, width / 2, 198);
+    ctx.fillText(`Generation ${options.generation}  ·  ${biomeTitle}`, width / 2, 198, maxHeaderWidth);
 
     // Central specimen frame
     const stageSize = 650;
@@ -206,25 +208,69 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
       ctx.fillText(val, x, 1020);
     });
 
-    // Top trait factor pills
+    // Top trait factor pills wrapped across up to 2 centered rows within the inner stat band
     const pills: { text: string; isPro: boolean }[] = [
       ...fitness.pros.slice(0, 2).map((p) => ({ text: `+${p.delta} ${p.label}`, isPro: true })),
       ...fitness.cons.slice(0, 2).map((c) => ({ text: `${c.delta} ${c.label}`, isPro: false })),
     ];
     if (pills.length > 0) {
-      ctx.font = '600 18px Inter, system-ui, sans-serif';
-      const totalWidth = pills.reduce((sum, p) => sum + ctx.measureText(p.text).width + 32, 0) + (pills.length - 1) * 12;
-      let cursorX = (width - totalWidth) / 2;
-      const pillY = 1072;
-      for (const pill of pills) {
-        const pw = ctx.measureText(pill.text).width + 32;
-        ctx.fillStyle = pill.isPro ? palette.proBg : palette.conBg;
-        ctx.fillRect(cursorX, pillY, pw, 42);
-        ctx.fillStyle = pill.isPro ? palette.proInk : palette.conInk;
-        ctx.textAlign = 'left';
-        ctx.fillText(pill.text, cursorX + 16, pillY + 28);
-        cursorX += pw + 12;
+      ctx.font = '600 17px Inter, system-ui, sans-serif';
+      const maxRowWidth = width - 176;
+      const padX = 14;
+      const pillGap = 12;
+      const rowGap = 10;
+
+      const measured = pills.map((p) => ({
+        ...p,
+        width: Math.min(ctx.measureText(p.text).width + padX * 2, maxRowWidth),
+      }));
+
+      let rows: Array<typeof measured> = [];
+      let currentRow: typeof measured = [];
+      let currentW = 0;
+      for (const pill of measured) {
+        const nextW = currentRow.length === 0 ? pill.width : currentW + pillGap + pill.width;
+        if (currentRow.length > 0 && nextW > maxRowWidth) {
+          rows.push(currentRow);
+          currentRow = [pill];
+          currentW = pill.width;
+        } else {
+          currentRow.push(pill);
+          currentW = nextW;
+        }
       }
+      if (currentRow.length > 0) rows.push(currentRow);
+
+      // Guarantee at most 2 rows by splitting evenly and clamping per-pill width to fit maxRowWidth.
+      if (rows.length > 2) {
+        const mid = Math.ceil(measured.length / 2);
+        rows = [measured.slice(0, mid), measured.slice(mid)].map((row) => {
+          const slotMax = Math.max(
+            60,
+            (maxRowWidth - (row.length - 1) * pillGap) / Math.max(1, row.length),
+          );
+          return row.map((p) => ({ ...p, width: Math.min(p.width, slotMax) }));
+        });
+      }
+
+      const pillH = rows.length === 1 ? 38 : 36;
+      const totalH = rows.length * pillH + (rows.length - 1) * rowGap;
+      const startY = Math.round(1100 - totalH / 2);
+
+      rows.forEach((row, rIdx) => {
+        const rowW =
+          row.reduce((sum, p) => sum + p.width, 0) + Math.max(0, row.length - 1) * pillGap;
+        let cursorX = (width - rowW) / 2;
+        const pillY = startY + rIdx * (pillH + rowGap);
+        for (const pill of row) {
+          ctx.fillStyle = pill.isPro ? palette.proBg : palette.conBg;
+          ctx.fillRect(cursorX, pillY, pill.width, pillH);
+          ctx.fillStyle = pill.isPro ? palette.proInk : palette.conInk;
+          ctx.textAlign = 'left';
+          ctx.fillText(pill.text, cursorX + padX, pillY + Math.round(pillH * 0.68), pill.width - padX * 2);
+          cursorX += pill.width + pillGap;
+        }
+      });
       ctx.textAlign = 'center';
     }
 
@@ -233,11 +279,11 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
     const dnaPreview = dna.length > 48 ? `${dna.slice(0, 48)}…` : dna;
     ctx.fillStyle = palette.inkMuted;
     ctx.font = '500 14px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(`DNA: ${dnaPreview}`, width / 2, 1170);
+    ctx.fillText(`DNA: ${dnaPreview}`, width / 2, 1170, maxHeaderWidth);
 
     ctx.fillStyle = palette.inkSecondary;
     ctx.font = '600 16px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('BLIND MUTATION · CUMULATIVE SELECTION · biomorphs.arunsr.in', width / 2, 1212);
+    ctx.fillText('BLIND MUTATION · CUMULATIVE SELECTION · biomorphs.arunsr.in', width / 2, 1212, maxHeaderWidth);
   } else {
     // 'lineage-poster' (1280 x 960)
     const fallbackItem: PosterLineageItem = {
@@ -253,11 +299,11 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.accent;
     ctx.font = '700 19px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('BIOMORPHS  ·  PHYLOGENETIC LINEAGE PLATE', width / 2, 88);
+    ctx.fillText('BIOMORPHS  ·  PHYLOGENETIC LINEAGE PLATE', width / 2, 88, maxHeaderWidth);
 
     ctx.fillStyle = palette.inkPrimary;
     ctx.font = '700 48px Inter, system-ui, sans-serif';
-    ctx.fillText(safeTitle, width / 2, 146);
+    ctx.fillText(safeTitle, width / 2, 146, maxHeaderWidth);
 
     ctx.fillStyle = palette.inkSecondary;
     ctx.font = '500 20px Inter, system-ui, sans-serif';
@@ -265,6 +311,7 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
       `${fullLineage.length} Recorded Steps  ·  Peak Fitness ${peakFit}  ·  ${biomeTitle}`,
       width / 2,
       184,
+      maxHeaderWidth,
     );
 
     // Sampled specimen medallions across center band
@@ -385,7 +432,7 @@ export function drawPoster(ctx: CanvasRenderingContext2D, options: DrawPosterOpt
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.inkSecondary;
     ctx.font = '600 16px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('BLIND MUTATION · CUMULATIVE SELECTION · biomorphs.arunsr.in', width / 2, 892);
+    ctx.fillText('BLIND MUTATION · CUMULATIVE SELECTION · biomorphs.arunsr.in', width / 2, 892, maxHeaderWidth);
   }
 
   ctx.restore();

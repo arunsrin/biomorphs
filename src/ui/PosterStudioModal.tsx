@@ -5,6 +5,7 @@ import {
   calculateFitness,
   COSMETIC_STYLES,
   createFreeDefaultEntitlementRepository,
+  encodeDna,
   getCosmeticStyleMeta,
   getStudioBackdropMeta,
   isCosmeticItemUnlocked,
@@ -68,6 +69,15 @@ export function PosterStudioModal({
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const previewRef = useRef<HTMLCanvasElement | null>(null);
+  const mountedRef = useRef(true);
+  const savedPlateRef = useRef<{ key: string; specimenId: string; name: string } | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -139,11 +149,15 @@ export function PosterStudioModal({
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
       playSound('save');
-      setStatus(`Downloaded ${exportW}×${exportH} PNG`);
+      if (mountedRef.current) {
+        setStatus(`Downloaded ${exportW}×${exportH} PNG`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Poster export failed.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Poster export failed.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -153,8 +167,21 @@ export function PosterStudioModal({
     setStatus(null);
     setError(null);
     try {
-      const safeName = title.trim().slice(0, 60) || `Biomorph Gen ${generation}`;
+      const normalizedTitle = title.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const safeName = normalizedTitle || `Biomorph Gen ${generation}`;
       const fitness = calculateFitness(genome, ecosystem).score;
+      const plateKey = [
+        template,
+        safeName,
+        generation,
+        ecosystem.terrain,
+        ecosystem.climate,
+        ecosystem.threat,
+        style,
+        backdrop,
+        encodeDna(genome),
+      ].join('|');
+
       // Save at 1x scale so the PNG stays compact under the 2 MB upload limit.
       const blob = await exportPosterPngBlob({
         template,
@@ -167,21 +194,45 @@ export function PosterStudioModal({
         studioBackdrop: backdrop,
         scale: 1,
       });
-      const { specimen } = await apiClient.createSpecimen({
-        name: safeName,
-        genome,
-        biome: ecosystem,
-        generation,
-        fitness,
-        isPublic: false,
-      });
-      await apiClient.uploadSpecimenSnapshot(specimen.id, blob);
-      playSound('save');
-      setStatus(`Saved "${safeName}" plate to Cloud Vault!`);
+      if (!mountedRef.current) return;
+
+      let specimenId =
+        savedPlateRef.current?.key === plateKey ? savedPlateRef.current.specimenId : null;
+      if (!specimenId) {
+        const { specimen } = await apiClient.createSpecimen({
+          name: safeName,
+          genome,
+          biome: ecosystem,
+          generation,
+          fitness,
+          isPublic: false,
+        });
+        specimenId = specimen.id;
+        savedPlateRef.current = { key: plateKey, specimenId, name: safeName };
+      }
+
+      if (!mountedRef.current) return;
+
+      try {
+        await apiClient.uploadSpecimenSnapshot(specimenId, blob);
+        savedPlateRef.current = null;
+        playSound('save');
+        if (mountedRef.current) {
+          setStatus(`Saved "${safeName}" plate to Cloud Vault!`);
+        }
+      } catch {
+        if (mountedRef.current) {
+          setStatus(
+            `Saved "${safeName}" to Cloud Vault, but the plate image could not be uploaded. Retry to attach it.`,
+          );
+        }
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save plate to Cloud Vault.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not save plate to Cloud Vault.');
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
