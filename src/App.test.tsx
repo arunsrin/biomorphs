@@ -277,4 +277,29 @@ describe('App & AuthModal', () => {
       );
     });
   });
+
+  it('launches Wild Evolution via L shortcut, marks background inert, and exits cleanly on Escape', async () => {
+    render(<App />);
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    });
+
+    fireEvent.keyDown(window, { key: 'l' });
+    expect(
+      screen.getByRole('region', { name: 'Wild Evolution natural selection simulation' }),
+    ).toBeInTheDocument();
+
+    const labButton = screen.getByRole('button', { name: /Wild Evolution/i, hidden: true });
+    expect(labButton.closest('[inert]')).not.toBeNull();
+
+    // Shortcut '1' inside Wild Evolution changes speed, not lab generation
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('button', { name: '1×' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      screen.queryByRole('region', { name: 'Wild Evolution natural selection simulation' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+  });
 });

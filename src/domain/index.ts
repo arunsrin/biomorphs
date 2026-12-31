@@ -208,3 +208,27 @@ export {
   type TargetedMutagenId,
   type TargetedMutagenMeta,
 } from './mutagens';
+
+export {
+  createWildSimulation,
+  DEFAULT_WILD_BOUNDS,
+  getWildSummary,
+  MAX_WILD_DT,
+  MAX_WILD_EVENTS,
+  MAX_WILD_FOOD,
+  MAX_WILD_HISTORY,
+  MAX_WILD_POPULATION,
+  setWildMutationIntensity,
+  shiftWildBiome,
+  stepWildSimulation,
+  type CreateWildSimulationOptions,
+  type WildBounds,
+  type WildEvent,
+  type WildEventKind,
+  type WildFood,
+  type WildHazard,
+  type WildHistorySample,
+  type WildOrganism,
+  type WildSimulationState,
+  type WildSummary,
+} from './wildEvolution';

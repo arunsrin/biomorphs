@@ -85,6 +85,8 @@ export interface BreedingLabProps {
   user?: AuthUser | null;
   /** Launches the active champion into the real-time Living Biosphere view. */
   onEnterBiosphere?: (launch: BiosphereLaunchConfig) => void;
+  /** Launches the active champion into the autonomous Wild Evolution simulation. */
+  onEnterWild?: (launch: BiosphereLaunchConfig) => void;
   /** Opens sign-in modal when a guest wants to create a public share link. */
   onRequestAuth?: () => void;
   /** One-shot specimen import triggered from a shared /s/<slug> link. */
@@ -492,6 +494,7 @@ export function BreedingLab({
   shortcutsDisabled = false,
   user = null,
   onEnterBiosphere,
+  onEnterWild,
   onRequestAuth,
   pendingImport = null,
   onPendingImportConsumed,
@@ -1348,6 +1351,13 @@ export function BreedingLab({
           ecosystem: state.ecosystem,
           generation: state.generation,
         });
+      } else if (key === 'l' && onEnterWild) {
+        event.preventDefault();
+        onEnterWild({
+          genome: state.parent,
+          ecosystem: state.ecosystem,
+          generation: state.generation,
+        });
       }
     };
 
@@ -1367,6 +1377,7 @@ export function BreedingLab({
     setIntensity,
     openInspector,
     onEnterBiosphere,
+    onEnterWild,
     state.parent,
     state.ecosystem,
     state.generation,
@@ -1567,6 +1578,21 @@ export function BreedingLab({
               >
                 Codex ({codex.unlocks.length}/{TOTAL_CODEX_ENTRIES}) <kbd className="key-hint">C</kbd>
               </button>
+              {onEnterWild && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() =>
+                    onEnterWild({
+                      genome: state.parent,
+                      ecosystem: state.ecosystem,
+                      generation: state.generation,
+                    })
+                  }
+                >
+                  Wild Evolution <kbd className="key-hint">L</kbd>
+                </button>
+              )}
               {onEnterBiosphere && (
                 <button
                   type="button"
@@ -1749,7 +1775,7 @@ export function BreedingLab({
           <kbd className="key-hint">S</kbd> share · <kbd className="key-hint">D</kbd> daily ·{' '}
           <kbd className="key-hint">V</kbd> vault · <kbd className="key-hint">C</kbd> codex ·{' '}
           <kbd className="key-hint">F</kbd> notes · <kbd className="key-hint">?</kbd> why ·{' '}
-          <kbd className="key-hint">G</kbd> genesis
+          <kbd className="key-hint">L</kbd> wild · <kbd className="key-hint">G</kbd> genesis
         </span>
       </footer>
 
