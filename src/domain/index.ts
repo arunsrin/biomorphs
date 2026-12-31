@@ -191,3 +191,20 @@ export {
   type InheritanceRecord,
   type ParentSourceChoice,
 } from './crossover';
+
+export {
+  applyGenePins,
+  GENE_PIN_LOCI,
+  getPinTradeOffSummary,
+  MAX_PINNED_GENES,
+  mutateGenomeDirected,
+  normalizePinnedGenes,
+  TARGETED_MUTAGENS,
+  type DirectedMutationOptions,
+  type DirectedMutationResult,
+  type GenePinId,
+  type GenePinMeta,
+  type GenePinTradeOffSummary,
+  type TargetedMutagenId,
+  type TargetedMutagenMeta,
+} from './mutagens';
