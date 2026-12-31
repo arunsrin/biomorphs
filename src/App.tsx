@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient, type AuthUser } from './data/apiClient';
+import { isSoundMuted, subscribeSoundMuted, toggleSoundMuted } from './data/soundEngine';
 import type { BiomorphGenome, EcosystemConfig } from './domain';
 import { AuthModal } from './ui/AuthModal';
 import { BiosphereView } from './ui/BiosphereView';
@@ -20,6 +21,7 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [soundMuted, setSoundMutedState] = useState<boolean>(() => isSoundMuted());
   const [shareSlug, setShareSlug] = useState<string | null>(() =>
     typeof window !== 'undefined' ? parseShareSlug(window.location.pathname) : null,
   );
@@ -27,6 +29,8 @@ export function App() {
   const [biosphereLaunch, setBiosphereLaunch] = useState<BiosphereLaunchConfig | null>(null);
   const authVersionRef = useRef(0);
   const importTokenRef = useRef(0);
+
+  useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
 
   const handleBackToLab = useCallback(() => {
     setBiosphereLaunch(null);
@@ -124,6 +128,16 @@ export function App() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              aria-pressed={!soundMuted}
+              aria-label={soundMuted ? 'Sound effects muted — turn on' : 'Sound effects on — mute'}
+              onClick={() => toggleSoundMuted()}
+            >
+              <span aria-hidden="true">{soundMuted ? '🔇' : '🔊'}</span>
+              {soundMuted ? 'Muted' : 'Sound'}
+            </button>
             {user ? (
               <>
                 <span className="user-pill">Signed in as @{user.username}</span>

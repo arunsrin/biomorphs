@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearGuestLineage } from './data/lineageStorage';
+import { resetSoundEngineForTests } from './data/soundEngine';
 import { App } from './App';
 
 describe('App & AuthModal', () => {
@@ -9,6 +10,7 @@ describe('App & AuthModal', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    resetSoundEngineForTests();
     clearGuestLineage();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as unknown as typeof origGetContext;
     fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -69,6 +71,25 @@ describe('App & AuthModal', () => {
     expect(screen.queryByText(/R2:/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Backend status')).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/health'))).toBe(false);
+  });
+
+  it('toggles sound mute state via header button and persists preference', () => {
+    render(<App />);
+
+    const soundBtn = screen.getByRole('button', { name: /sound effects on — mute/i });
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(soundBtn).toHaveTextContent('Sound');
+
+    fireEvent.click(soundBtn);
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(soundBtn).toHaveTextContent('Muted');
+    expect(soundBtn).toHaveAccessibleName(/sound effects muted — turn on/i);
+    expect(localStorage.getItem('biomorphs.sound.v1')).toBe('1');
+
+    fireEvent.click(soundBtn);
+    expect(soundBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(soundBtn).toHaveTextContent('Sound');
+    expect(localStorage.getItem('biomorphs.sound.v1')).toBe('0');
   });
 
   it('marks user signed in even when recovery-code modal is closed via X, and surfaces logout errors', async () => {
