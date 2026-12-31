@@ -20,6 +20,22 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
   const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .getAuthProviders()
+      .then((res) => {
+        if (active) setGoogleEnabled(Boolean(res?.google));
+      })
+      .catch(() => {
+        if (active) setGoogleEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const dismiss = useCallback(() => {
     if (issuedCode && pendingUser) {
@@ -237,6 +253,15 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                       : 'Reset password'}
               </button>
             </form>
+
+            {googleEnabled && mode !== 'recover' && (
+              <>
+                <div className="auth-divider">or</div>
+                <a href="/api/auth/google/start" className="btn btn-ghost auth-provider-btn">
+                  Continue with Google
+                </a>
+              </>
+            )}
           </>
         )}
       </div>

@@ -83,6 +83,22 @@ npm run db:migrate:preview
 
 ---
 
+## Optional: Google OAuth (`auth_identities`)
+
+Local username/password accounts work out of the box with zero extra secrets. To optionally enable **Continue with Google** via the existing `auth_identities` table:
+
+1. Create an OAuth 2.0 Web Client in Google Cloud Console with authorized redirect URI:
+   - Production: `https://biomorphs.arunsr.in/api/auth/google/callback`
+   - Preview/local (optional): `http://localhost:5173/api/auth/google/callback`
+2. Configure the two Worker secrets:
+   ```powershell
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+   When either secret is unset, `/api/auth/providers` returns `{ local: true, google: false }` and the Google button stays hidden in the UI.
+
+---
+
 ## Verification Commands
 
 ```bash

@@ -15,7 +15,11 @@ import type {
   LineageSyncResponse,
 } from './lineageTypes';
 import type {
+  AuthIdentityRecord,
+  AuthProvidersResponse,
   CreateSpecimenPayload,
+  GalleryResponse,
+  GallerySort,
   PublicSpecimen,
   SpecimenRecord,
   UpdateSpecimenPayload,
@@ -143,4 +147,26 @@ export const apiClient = {
   },
   getPublicSpecimen: (slug: string) =>
     requestJson<{ specimen: PublicSpecimen }>(`/api/share/${encodeURIComponent(slug)}`),
+  getGallery: (params?: {
+    sort?: GallerySort;
+    terrain?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const search = new URLSearchParams();
+    if (params?.sort) search.set('sort', params.sort);
+    if (params?.terrain) search.set('terrain', params.terrain);
+    if (params?.q) search.set('q', params.q);
+    if (params?.limit !== undefined) search.set('limit', String(params.limit));
+    if (params?.offset !== undefined) search.set('offset', String(params.offset));
+    const qs = search.toString();
+    return requestJson<GalleryResponse>(qs ? `/api/gallery?${qs}` : '/api/gallery');
+  },
+  getAuthProviders: () => requestJson<AuthProvidersResponse>('/api/auth/providers'),
+  getAuthIdentities: () => requestJson<{ identities: AuthIdentityRecord[] }>('/api/auth/identities'),
+  unlinkAuthIdentity: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/auth/identities/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
