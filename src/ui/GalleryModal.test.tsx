@@ -41,12 +41,13 @@ describe('GalleryModal', () => {
   it('loads public specimens, supports sort/terrain/search filtering, pagination, and actions', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.searchParams.get('offset') === '1') {
+      if (url.searchParams.get('offset') === '2') {
         return new Response(
           JSON.stringify({
             specimens: [makeSpecimen('second22', 'Marsh Hopper', { fitness: 75 })],
-            total: 2,
+            total: 3,
             hasMore: false,
+            nextOffset: 3,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -59,8 +60,10 @@ describe('GalleryModal', () => {
               snapshotUrl: '/api/share/first111/image',
             }),
           ],
-          total: 2,
+          total: 3,
           hasMore: true,
+          // Simulates 1 corrupt row skipped server-side so nextOffset (2) > specimens.length (1)
+          nextOffset: 2,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
@@ -84,7 +87,7 @@ describe('GalleryModal', () => {
       expect(screen.getByText('Apex Stalker')).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('heading', { name: 'Specimen Gallery (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Specimen Gallery (3)' })).toBeInTheDocument();
     // Broken snapshot gracefully falls back to procedural canvas
     const img = screen.getByRole('img', { name: /Apex Stalker, evolved by @darwin/i });
     fireEvent.error(img);
@@ -99,7 +102,7 @@ describe('GalleryModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Biosphere' }));
     expect(onEnterBiosphere).toHaveBeenCalledTimes(1);
 
-    // Load more appends page 2
+    // Load more uses server nextOffset=2 (not specimens.length=1)
     fireEvent.click(screen.getByRole('button', { name: /Load more \(1 left\)/i }));
     await waitFor(() => {
       expect(screen.getByText('Marsh Hopper')).toBeInTheDocument();
@@ -139,7 +142,7 @@ describe('GalleryModal', () => {
       }),
     );
     fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ specimens: [], total: 0, hasMore: false }), {
+      new Response(JSON.stringify({ specimens: [], total: 0, hasMore: false, nextOffset: 0 }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),

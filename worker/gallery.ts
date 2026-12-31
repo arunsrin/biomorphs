@@ -110,15 +110,18 @@ export async function listPublicGallerySpecimens(
     .bind(...bindings, params.limit, params.offset)
     .all<PublicSpecimenRow>();
 
+  const rawResults = query.results ?? [];
   const specimens: PublicSpecimen[] = [];
-  for (const row of query.results ?? []) {
+  for (const row of rawResults) {
     const mapped = rowToPublicSpecimen(row);
     if (mapped) specimens.push(mapped);
   }
 
+  const nextOffset = params.offset + rawResults.length;
   return {
     specimens,
     total,
-    hasMore: params.offset + (query.results?.length ?? 0) < total,
+    hasMore: rawResults.length > 0 && nextOffset < total,
+    nextOffset,
   };
 }

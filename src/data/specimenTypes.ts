@@ -53,6 +53,7 @@ export interface GalleryResponse {
   specimens: PublicSpecimen[];
   total: number;
   hasMore: boolean;
+  nextOffset: number;
 }
 
 export interface AuthProvidersResponse {

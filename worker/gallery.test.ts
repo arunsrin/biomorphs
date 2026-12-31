@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createGenesisGenome, createSeededRng } from '../src/domain';
 import {
   escapeLikePattern,
@@ -111,12 +111,36 @@ describe('worker/gallery', () => {
     expect(calls[1]!.sql).toContain('ORDER BY s.generation DESC, s.created_at DESC, s.id DESC');
     expect(calls[1]!.args).toEqual(['murky-swamp', '%100\\%\\_bug%', '%100\\%\\_bug%', 2, 0]);
 
-    // Private row skipped by rowToPublicSpecimen, pagination uses raw row count.
+    // Private row skipped by rowToPublicSpecimen, pagination uses raw row count via nextOffset.
     expect(result.specimens).toHaveLength(1);
     expect(result.specimens[0]?.shareSlug).toBe('alpha123');
     expect(result.specimens[0]?.snapshotUrl).toBe('/api/share/alpha123/image');
     expect(result.total).toBe(3);
+    expect(result.nextOffset).toBe(2);
     expect(result.hasMore).toBe(true);
-    expect(vi.isMockFunction(db.prepare)).toBe(false);
+  });
+
+  it('sets hasMore=false when a page returns zero rows even if total is higher', async () => {
+    const db = {
+      prepare() {
+        return {
+          bind() {
+            return {
+              first: async () => ({ count: 5 }),
+              all: async () => ({ results: [] }),
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const result = await listPublicGallerySpecimens(db, {
+      sort: 'recent',
+      terrain: null,
+      q: '',
+      limit: 12,
+      offset: 0,
+    });
+    expect(result).toEqual({ specimens: [], total: 5, hasMore: false, nextOffset: 0 });
   });
 });

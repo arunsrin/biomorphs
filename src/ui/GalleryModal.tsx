@@ -37,12 +37,14 @@ export function GalleryModal({
   const [appliedQuery, setAppliedQuery] = useState('');
   const [specimens, setSpecimens] = useState<PublicSpecimen[]>([]);
   const [total, setTotal] = useState(0);
+  const [nextOffset, setNextOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set());
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const [copyFailedSlug, setCopyFailedSlug] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const reqSeqRef = useRef(0);
 
@@ -91,7 +93,12 @@ export function GalleryModal({
           return merged;
         });
         setTotal(res.total);
-        setHasMore(res.hasMore);
+        const serverNextOffset =
+          typeof res.nextOffset === 'number' && Number.isFinite(res.nextOffset)
+            ? res.nextOffset
+            : offset + res.specimens.length;
+        setNextOffset(serverNextOffset);
+        setHasMore(res.hasMore && serverNextOffset > offset);
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
         setError(err instanceof Error ? err.message : 'Could not load community gallery.');
@@ -122,12 +129,17 @@ export function GalleryModal({
   async function handleCopyDna(specimen: PublicSpecimen) {
     try {
       await navigator.clipboard.writeText(specimen.dna);
+      setCopyFailedSlug(null);
       setCopiedSlug(specimen.shareSlug);
     } catch {
       setCopiedSlug(null);
+      setCopyFailedSlug(specimen.shareSlug);
     }
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopiedSlug(null), 1800);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedSlug(null);
+      setCopyFailedSlug(null);
+    }, 1800);
   }
 
   return (
@@ -191,7 +203,13 @@ export function GalleryModal({
               type="search"
               className="gallery-search-input"
               value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchInput(next);
+                if (next === '' && appliedQuery !== '') {
+                  setAppliedQuery('');
+                }
+              }}
               placeholder="Search name or @creator…"
               aria-label="Search gallery specimens"
               maxLength={60}
@@ -312,7 +330,11 @@ export function GalleryModal({
                         className="btn btn-ghost gallery-action-btn"
                         onClick={() => void handleCopyDna(item)}
                       >
-                        {copiedSlug === item.shareSlug ? 'Copied!' : 'DNA'}
+                        {copiedSlug === item.shareSlug
+                          ? 'Copied!'
+                          : copyFailedSlug === item.shareSlug
+                            ? 'Copy failed'
+                            : 'DNA'}
                       </button>
                     </div>
                   </article>
@@ -326,9 +348,13 @@ export function GalleryModal({
                   type="button"
                   className="btn btn-ghost"
                   disabled={loadingMore}
-                  onClick={() => void fetchPage(specimens.length, true)}
+                  onClick={() => void fetchPage(nextOffset, true)}
                 >
-                  {loadingMore ? 'Loading…' : `Load more (${total - specimens.length} left)`}
+                  {loadingMore
+                    ? 'Loading…'
+                    : total > nextOffset
+                      ? `Load more (${total - nextOffset} left)`
+                      : 'Load more'}
                 </button>
               </div>
             )}

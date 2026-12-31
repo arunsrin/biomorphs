@@ -231,10 +231,13 @@ describe('App & AuthModal', () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/gallery')) {
-        return new Response(JSON.stringify({ specimens: [], total: 0, hasMore: false }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({ specimens: [], total: 0, hasMore: false, nextOffset: 0 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }
       if (url.endsWith('/api/auth/providers')) {
         return new Response(JSON.stringify({ local: true, google: true }), {

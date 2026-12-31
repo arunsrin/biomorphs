@@ -651,7 +651,7 @@ app.get('/api/auth/google/callback', async (c) => {
   if (!targetUserId) {
     const newUserId = crypto.randomUUID();
     const newIdentityId = crypto.randomUUID();
-    const seedBase = profile.email || profile.name || 'explorer';
+    const seedBase = profile.name || 'explorer';
     let created = false;
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const randomSuffix = generateOAuthState().slice(0, 6);
