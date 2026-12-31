@@ -17,6 +17,7 @@ import {
 import { useCodexSync } from '../data/useCodexSync';
 import { useDailySync } from '../data/useDailySync';
 import { useVaultSync } from '../data/useVaultSync';
+import { playSound } from '../data/soundEngine';
 import {
   calculateFitness,
   CLIMATES,
@@ -28,6 +29,7 @@ import {
   getFieldNote,
   getTerrainMeta,
   getThreatMeta,
+  MAX_PINNED_GENES,
   mutateGenomeDirected,
   mutateGenomeWithRoll,
   normalizePinnedGenes,
@@ -824,6 +826,16 @@ export function BreedingLab({
         activeExp.dateUtc === daily.challenge.dateUtc;
       const earnedStamp = isDailyRun ? daily.recordAttempt(chosenEval.score, nextGen) : false;
 
+      if (earnedStamp) {
+        playSound('stamp');
+      } else if (chosen.roll.outcome === 'critical-leap') {
+        playSound('crit-leap');
+      } else if (chosen.roll.outcome === 'critical-miss') {
+        playSound('crit-miss');
+      } else {
+        playSound('select', { delta: chosenEval.score - prevParentScore });
+      }
+
       const newNodeId = createNodeId('node');
       const createdAt = Date.now();
       setState((prev) => {
@@ -939,6 +951,19 @@ export function BreedingLab({
 
   const toggleGenePin = useCallback(
     (pinId: GenePinId) => {
+      const snapshot = stateRef.current;
+      if (
+        expeditionRef.current !== null &&
+        expeditionRef.current.runId === snapshot.activeRunId &&
+        expeditionRef.current.dateUtc === daily.challenge.dateUtc
+      ) {
+        return;
+      }
+      const alreadyPinned = snapshot.pinnedGenes.includes(pinId);
+      if (!alreadyPinned && snapshot.pinnedGenes.length >= MAX_PINNED_GENES) {
+        return;
+      }
+      playSound('pin');
       setState((prev) => {
         if (
           expeditionRef.current !== null &&
@@ -1029,6 +1054,7 @@ export function BreedingLab({
     const prevScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
     const nextScore = calculateFitness(snapshot.parent, ecosystem).score;
     const noteId = selectBiomeShiftFieldNote(prevScore, nextScore, seenNoteIdsRef.current);
+    playSound('biome-shift');
 
     setState((prev) => {
       const prevParentScore = calculateFitness(prev.parent, prev.ecosystem).score;
@@ -1059,6 +1085,7 @@ export function BreedingLab({
     setExportStatus(null);
     setExportError(null);
     updateExpedition(null);
+    playSound('genesis');
     const runId = createNodeId('run');
     const rootNodeId = createNodeId('node');
     const createdAt = Date.now();
@@ -1120,6 +1147,7 @@ export function BreedingLab({
 
     updateExpedition({ runId, dateUtc: challenge.dateUtc });
     setDailyOpen(false);
+    playSound('biome-shift');
     daily.recordAttempt(parentScore, 0);
 
     setState((prev) => {
@@ -1152,10 +1180,14 @@ export function BreedingLab({
       setExportError(null);
       updateExpedition(null);
       const snapshot = stateRef.current;
+      const changed = snapshot.ecosystem[axis] !== value;
       const nextEcosystem = { ...snapshot.ecosystem, [axis]: value };
       const prevScore = calculateFitness(snapshot.parent, snapshot.ecosystem).score;
       const nextScore = calculateFitness(snapshot.parent, nextEcosystem).score;
       const noteId = selectBiomeShiftFieldNote(prevScore, nextScore, seenNoteIdsRef.current);
+      if (changed) {
+        playSound('biome-shift');
+      }
 
       setState((prev) => {
         const ecosystem = { ...prev.ecosystem, [axis]: value };
@@ -1743,7 +1775,13 @@ export function BreedingLab({
           lineageNodes={state.nodes}
           activeRunId={state.activeRunId}
           activeNodeId={state.activeNodeId}
-          onSaveEntry={vault.saveEntry}
+          onSaveEntry={async (input) => {
+            const res = await vault.saveEntry(input);
+            if (res.ok) {
+              playSound('save');
+            }
+            return res;
+          }}
           onRenameEntry={vault.renameEntry}
           onDeleteEntry={vault.deleteEntry}
           onLoadSpecimen={(genome, biome) => handleImportGenome(genome, biome)}
