@@ -1,4 +1,4 @@
-import type { BiomorphGenome } from '../../domain';
+import type { BiomorphGenome, CosmeticStyleId, StudioBackdropId } from '../../domain';
 import {
   computeBiomorphLayout,
   computeFitScale,
@@ -7,6 +7,7 @@ import {
   type ComputedLimb,
   type ComputedSegment,
 } from './biomorphLayout';
+import { drawCosmeticOverlay, drawCosmeticUnderlay, drawStudioBackdrop } from './cosmeticLayers';
 
 export type BiomorphDetailLevel = 'full' | 'thumbnail';
 
@@ -19,6 +20,10 @@ export interface RenderBiomorphOptions {
   detail?: BiomorphDetailLevel;
   /** Canvas backdrop: 'transparent' (default), 'studio', or any valid CSS color string. */
   background?: 'transparent' | 'studio' | string;
+  /** Optional collector studio backdrop (used when background === 'studio'). Zero fitness impact. */
+  studioBackdrop?: StudioBackdropId;
+  /** Optional cosmetic visual overlay (zero fitness or survival impact). */
+  cosmeticStyle?: CosmeticStyleId;
   /** Fractional padding margin around the fitted creature bounds (default 0.14). */
   paddingRatio?: number;
   /** Optional rotation in radians (0 = head pointing up / -Y). */
@@ -56,37 +61,12 @@ function drawBackground(
   height: number,
   background: RenderBiomorphOptions['background'],
   glowHue: number,
+  studioBackdrop: StudioBackdropId = 'studio',
 ): void {
   if (!background || background === 'transparent') return;
 
   if (background === 'studio') {
-    const grad = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.45,
-      Math.min(width, height) * 0.05,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.72,
-    );
-    grad.addColorStop(0, '#16243d');
-    grad.addColorStop(0.55, '#0f172a');
-    grad.addColorStop(1, '#070b14');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-
-    // Subtle colored rim light from specimen glow hue
-    const tint = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.46,
-      0,
-      width * 0.5,
-      height * 0.46,
-      Math.min(width, height) * 0.46,
-    );
-    tint.addColorStop(0, hsl(glowHue, 85, 60, 0.14));
-    tint.addColorStop(1, hsl(glowHue, 85, 50, 0));
-    ctx.fillStyle = tint;
-    ctx.fillRect(0, 0, width, height);
+    drawStudioBackdrop(ctx, width, height, studioBackdrop, glowHue);
     return;
   }
 
@@ -682,7 +662,14 @@ export function drawBiomorph(
   if (options.clearBeforeDraw ?? true) {
     ctx.clearRect(0, 0, width, height);
   }
-  drawBackground(ctx, width, height, options.background ?? 'transparent', genome.glowHue);
+  drawBackground(
+    ctx,
+    width,
+    height,
+    options.background ?? 'transparent',
+    genome.glowHue,
+    options.studioBackdrop ?? 'studio',
+  );
 
   const scale =
     options.scaleOverride !== undefined &&
@@ -702,10 +689,18 @@ export function drawBiomorph(
   ctx.scale(scale, scale);
   ctx.translate(-layout.bounds.centerX, -layout.bounds.centerY);
 
+  const cosmeticStyle = options.cosmeticStyle ?? 'none';
+  const cosmeticTime = options.time ?? 0;
+
   // Layer 1: Bioluminescent ambient halo behind creature
   if (showGlowAura) {
     const auraR = Math.max(layout.bounds.width, layout.bounds.height) * 0.45;
     drawGlowAura(ctx, genome, layout.bounds.centerX, layout.bounds.centerY, auraR, layout.breathPhase);
+  }
+
+  // Optional cosmetic underlay (e.g. aurora trail wake)
+  if (cosmeticStyle !== 'none') {
+    drawCosmeticUnderlay(ctx, layout, genome, cosmeticStyle, cosmeticTime);
   }
 
   // Layer 2: Articulated limbs & wing membranes behind the body segments
@@ -729,6 +724,11 @@ export function drawBiomorph(
   // Layer 6: Eyes rendered cleanly atop the head segment
   for (const eye of layout.eyes) {
     drawEye(ctx, eye, genome, fullDetail);
+  }
+
+  // Optional cosmetic overlay (e.g. iridescent sheen, crystalline facets)
+  if (cosmeticStyle !== 'none') {
+    drawCosmeticOverlay(ctx, layout, genome, cosmeticStyle, cosmeticTime);
   }
 
   ctx.restore();
@@ -761,15 +761,18 @@ function renderSpecimenExportCanvas(
   });
 
   if (hasCaption) {
+    const isLightPlate =
+      (options.background ?? 'studio') === 'studio' &&
+      options.studioBackdrop === 'parchment-atlas';
     ctx.save();
     ctx.textAlign = 'center';
     if (options.title) {
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
+      ctx.fillStyle = isLightPlate ? '#2d241b' : 'rgba(241, 245, 249, 0.94)';
       ctx.font = `600 ${Math.round(size * 0.036)}px Inter, system-ui, sans-serif`;
       ctx.fillText(options.title, size / 2, size * 0.905);
     }
     if (options.subtitle) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.88)';
+      ctx.fillStyle = isLightPlate ? '#5c4b37' : 'rgba(148, 163, 184, 0.88)';
       ctx.font = `500 ${Math.round(size * 0.022)}px "JetBrains Mono", ui-monospace, monospace`;
       ctx.fillText(options.subtitle, size / 2, size * 0.945);
     }

@@ -51,6 +51,7 @@ function createRecordingContext(): RecordingContext {
     restore: record('restore'),
     clearRect: record('clearRect'),
     fillRect: record('fillRect'),
+    strokeRect: record('strokeRect'),
     translate: record('translate'),
     rotate: record('rotate'),
     scale: record('scale'),
@@ -250,5 +251,22 @@ describe('biomorphRenderer', () => {
     await expect(exportBiomorphPngBlob(baseGenome(), { size: Number.NaN })).rejects.toThrow(
       /PNG blob/,
     );
+  });
+
+  it('renders all cosmetic styles and studio backdrops with balanced save/restore', () => {
+    const styles = ['none', 'iridescent', 'crystalline', 'aurora-trail'] as const;
+    const backdrops = ['studio', 'obsidian-grid', 'parchment-atlas', 'nebula-glass'] as const;
+    for (const cosmeticStyle of styles) {
+      for (const studioBackdrop of backdrops) {
+        const rec = createRecordingContext();
+        drawBiomorph(rec.ctx, baseGenome(), 240, 240, {
+          background: 'studio',
+          cosmeticStyle,
+          studioBackdrop,
+          time: 1.25,
+        });
+        expect(rec.saveDepth()).toBe(0);
+      }
+    }
   });
 });

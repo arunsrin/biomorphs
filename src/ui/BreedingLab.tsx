@@ -17,10 +17,12 @@ import {
 import { useCodexSync } from '../data/useCodexSync';
 import { useDailySync } from '../data/useDailySync';
 import { useVaultSync } from '../data/useVaultSync';
+import { loadCosmeticConfig, saveCosmeticConfig } from '../data/cosmeticsStorage';
 import { playSound } from '../data/soundEngine';
 import {
   calculateFitness,
   CLIMATES,
+  createFreeDefaultEntitlementRepository,
   createGenesisGenome,
   createSeededRng,
   diffGenomes,
@@ -42,6 +44,7 @@ import {
   TOTAL_CODEX_ENTRIES,
   TOTAL_FIELD_NOTES,
   type BiomorphGenome,
+  type CosmeticStyleConfig,
   type EcosystemConfig,
   type FieldNoteId,
   type FitnessEvaluation,
@@ -55,6 +58,7 @@ import {
 import { BiomorphCanvas } from './BiomorphCanvas';
 import { exportBiomorphPngBlob } from './canvas';
 import { ClassicWatchmakerModal } from './ClassicWatchmakerModal';
+import { CosmeticsModal } from './CosmeticsModal';
 import { CryoVaultModal } from './CryoVaultModal';
 import { DailyExpeditionModal } from './DailyExpeditionModal';
 import { FieldNoteToast } from './FieldNoteToast';
@@ -508,6 +512,11 @@ export function BreedingLab({
   const [dailyOpen, setDailyOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [classicOpen, setClassicOpen] = useState(false);
+  const [cosmeticsOpen, setCosmeticsOpen] = useState(false);
+  const defaultEntitlements = useMemo(() => createFreeDefaultEntitlementRepository(), []);
+  const [cosmeticConfig, setCosmeticConfig] = useState<CosmeticStyleConfig>(() =>
+    loadCosmeticConfig(createFreeDefaultEntitlementRepository()),
+  );
   const [expedition, setExpedition] = useState<{ runId: string; dateUtc: string } | null>(null);
   const [seenNoteIds, setSeenNoteIds] = useState<Set<FieldNoteId>>(() => loadSeenFieldNoteIds());
   const [activeNoteId, setActiveNoteId] = useState<FieldNoteId | null>(null);
@@ -570,6 +579,18 @@ export function BreedingLab({
   const handleCloseClassic = useCallback(() => {
     setClassicOpen(false);
   }, []);
+
+  const handleCloseCosmetics = useCallback(() => {
+    setCosmeticsOpen(false);
+  }, []);
+
+  const handleApplyCosmetics = useCallback(
+    (next: CosmeticStyleConfig) => {
+      const resolved = saveCosmeticConfig(next, defaultEntitlements);
+      setCosmeticConfig(resolved);
+    },
+    [defaultEntitlements],
+  );
 
   const handleOpenClassicExhibit = useCallback(() => {
     setCodexOpen(false);
@@ -1226,6 +1247,8 @@ export function BreedingLab({
       const blob = await exportBiomorphPngBlob(state.parent, {
         size: 1024,
         background: 'studio',
+        studioBackdrop: cosmeticConfig.backdrop,
+        cosmeticStyle: cosmeticConfig.style,
         title: `Biomorph Gen ${state.generation}`,
         subtitle: `Fitness ${parentFitness.score} · ${getTerrainMeta(state.ecosystem.terrain).label}`,
       });
@@ -1242,7 +1265,15 @@ export function BreedingLab({
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'PNG export failed.');
     }
-  }, [state.parent, state.generation, state.parentSeed, state.ecosystem.terrain, parentFitness.score]);
+  }, [
+    state.parent,
+    state.generation,
+    state.parentSeed,
+    state.ecosystem.terrain,
+    parentFitness.score,
+    cosmeticConfig.backdrop,
+    cosmeticConfig.style,
+  ]);
 
   const handleImportGenome = useCallback(
     (genome: BiomorphGenome, biome?: EcosystemConfig) => {
@@ -1301,7 +1332,7 @@ export function BreedingLab({
   const inspectorOpen = inspectorTarget !== null;
 
   useEffect(() => {
-    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen || classicOpen) return;
+    if (shortcutsDisabled || shareOpen || inspectorOpen || codexOpen || dailyOpen || vaultOpen || classicOpen || cosmeticsOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1371,6 +1402,7 @@ export function BreedingLab({
     dailyOpen,
     vaultOpen,
     classicOpen,
+    cosmeticsOpen,
     selectOffspring,
     randomizeBiome,
     handleNewGenesis,
@@ -1501,6 +1533,8 @@ export function BreedingLab({
             height={112}
             animated
             background="studio"
+            studioBackdrop={cosmeticConfig.backdrop}
+            cosmeticStyle={cosmeticConfig.style}
             label={`Generation ${state.generation} champion biomorph`}
           />
         </div>
@@ -1577,6 +1611,13 @@ export function BreedingLab({
                 onClick={() => setCodexOpen(true)}
               >
                 Codex ({codex.unlocks.length}/{TOTAL_CODEX_ENTRIES}) <kbd className="key-hint">C</kbd>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setCosmeticsOpen(true)}
+              >
+                Styles
               </button>
               {onEnterWild && (
                 <button
@@ -1849,6 +1890,17 @@ export function BreedingLab({
           modernGeneration={state.generation}
           modernFitness={parentFitness.score}
           onClose={handleCloseClassic}
+        />
+      )}
+
+      {cosmeticsOpen && (
+        <CosmeticsModal
+          genome={state.parent}
+          generation={state.generation}
+          activeConfig={cosmeticConfig}
+          entitlements={defaultEntitlements}
+          onApply={handleApplyCosmetics}
+          onClose={handleCloseCosmetics}
         />
       )}
 
