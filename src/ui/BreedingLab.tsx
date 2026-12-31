@@ -759,6 +759,8 @@ export function BreedingLab({
             parentSeed: seedCursor,
             offspringA,
             offspringB,
+            pinnedGenes: [],
+            mutagen: 'none',
             ecosystem: latestCloud.biome,
             nextSeed,
             activeRunId: latestCloud.runId,
@@ -878,10 +880,17 @@ export function BreedingLab({
     }
     setState((prev) => {
       const seedCursor = nextRandomSeed(prev.nextSeed + 29);
+      const isTargetDaily =
+        expeditionRef.current !== null &&
+        node.runId === expeditionRef.current.runId &&
+        expeditionRef.current.dateUtc === daily.challenge.dateUtc;
+      const nextPins = isTargetDaily ? [] : prev.pinnedGenes;
+      const nextMutagen = isTargetDaily ? 'none' : prev.mutagen;
       const { offspringA, offspringB, nextSeed } = breedPair(
         node.genome,
         prev.intensity,
         seedCursor,
+        { pinnedGenes: nextPins, mutagen: nextMutagen },
       );
       const parentScore = calculateFitness(node.genome, node.biome).score;
       return {
@@ -891,6 +900,8 @@ export function BreedingLab({
         parentSeed: seedCursor,
         offspringA,
         offspringB,
+        pinnedGenes: nextPins,
+        mutagen: nextMutagen,
         ecosystem: node.biome,
         nextSeed,
         activeRunId: node.runId,
@@ -901,7 +912,7 @@ export function BreedingLab({
           formatCriticalRollAnnouncement(offspringA, offspringB, node.biome, parentScore),
       };
     });
-  }, [updateExpedition]);
+  }, [daily.challenge.dateUtc, updateExpedition]);
 
   const setIntensity = useCallback((intensity: MutationIntensity) => {
     setState((prev) => {
@@ -926,56 +937,79 @@ export function BreedingLab({
     });
   }, []);
 
-  const toggleGenePin = useCallback((pinId: GenePinId) => {
-    setState((prev) => {
-      const exists = prev.pinnedGenes.includes(pinId);
-      const nextPins = exists
-        ? prev.pinnedGenes.filter((id) => id !== pinId)
-        : normalizePinnedGenes([...prev.pinnedGenes, pinId]);
-      if (nextPins.length === prev.pinnedGenes.length && nextPins.every((id, i) => id === prev.pinnedGenes[i])) {
-        return prev;
-      }
-      const { offspringA, offspringB, nextSeed } = breedPair(
-        prev.parent,
-        prev.intensity,
-        prev.nextSeed,
-        { pinnedGenes: nextPins, mutagen: prev.mutagen },
-      );
-      return {
-        ...prev,
-        pinnedGenes: nextPins,
-        offspringA,
-        offspringB,
-        nextSeed,
-        announcement: exists
-          ? `Unlocked ${pinId} traits for breeding.`
-          : `Pinned ${pinId} traits (${nextPins.length}/3 locked).`,
-      };
-    });
-  }, []);
+  const toggleGenePin = useCallback(
+    (pinId: GenePinId) => {
+      setState((prev) => {
+        if (
+          expeditionRef.current !== null &&
+          expeditionRef.current.runId === prev.activeRunId &&
+          expeditionRef.current.dateUtc === daily.challenge.dateUtc
+        ) {
+          return prev;
+        }
+        const exists = prev.pinnedGenes.includes(pinId);
+        const nextPins = exists
+          ? prev.pinnedGenes.filter((id) => id !== pinId)
+          : normalizePinnedGenes([...prev.pinnedGenes, pinId]);
+        if (
+          nextPins.length === prev.pinnedGenes.length &&
+          nextPins.every((id, i) => id === prev.pinnedGenes[i])
+        ) {
+          return prev;
+        }
+        const { offspringA, offspringB, nextSeed } = breedPair(
+          prev.parent,
+          prev.intensity,
+          prev.nextSeed,
+          { pinnedGenes: nextPins, mutagen: prev.mutagen },
+        );
+        return {
+          ...prev,
+          pinnedGenes: nextPins,
+          offspringA,
+          offspringB,
+          nextSeed,
+          announcement: exists
+            ? `Unlocked ${pinId} traits for breeding.`
+            : `Pinned ${pinId} traits (${nextPins.length}/3 locked).`,
+        };
+      });
+    },
+    [daily.challenge.dateUtc],
+  );
 
-  const changeMutagen = useCallback((mutagen: TargetedMutagenId) => {
-    setState((prev) => {
-      if (prev.mutagen === mutagen) return prev;
-      const { offspringA, offspringB, nextSeed } = breedPair(
-        prev.parent,
-        prev.intensity,
-        prev.nextSeed,
-        { pinnedGenes: prev.pinnedGenes, mutagen },
-      );
-      return {
-        ...prev,
-        mutagen,
-        offspringA,
-        offspringB,
-        nextSeed,
-        announcement:
-          mutagen === 'none'
-            ? 'Mutagen cleared — natural drift active.'
-            : `Applied ${mutagen} mutagen to next breeding pair.`,
-      };
-    });
-  }, []);
+  const changeMutagen = useCallback(
+    (mutagen: TargetedMutagenId) => {
+      setState((prev) => {
+        if (
+          expeditionRef.current !== null &&
+          expeditionRef.current.runId === prev.activeRunId &&
+          expeditionRef.current.dateUtc === daily.challenge.dateUtc
+        ) {
+          return prev;
+        }
+        if (prev.mutagen === mutagen) return prev;
+        const { offspringA, offspringB, nextSeed } = breedPair(
+          prev.parent,
+          prev.intensity,
+          prev.nextSeed,
+          { pinnedGenes: prev.pinnedGenes, mutagen },
+        );
+        return {
+          ...prev,
+          mutagen,
+          offspringA,
+          offspringB,
+          nextSeed,
+          announcement:
+            mutagen === 'none'
+              ? 'Mutagen cleared — natural drift active.'
+              : `Applied ${mutagen} mutagen to next breeding pair.`,
+        };
+      });
+    },
+    [daily.challenge.dateUtc],
+  );
 
   const randomizeBiome = useCallback(() => {
     setExportStatus(null);
@@ -1206,6 +1240,8 @@ export function BreedingLab({
           ecosystem,
           offspringA,
           offspringB,
+          pinnedGenes: [],
+          mutagen: 'none',
           nextSeed,
           activeRunId: runId,
           activeNodeId: rootNode.id,

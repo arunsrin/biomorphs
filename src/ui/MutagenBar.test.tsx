@@ -39,6 +39,21 @@ describe('MutagenBar', () => {
     expect(screen.getByRole('button', { name: /Antennae/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Pigment/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Body/i })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Body/i }));
+    expect(onTogglePin).toHaveBeenLastCalledWith('body');
+
+    rerender(
+      <MutagenBar
+        pinnedGenes={['body']}
+        mutagen="none"
+        onTogglePin={onTogglePin}
+        onChangeMutagen={onChangeMutagen}
+      />,
+    );
+    expect(screen.queryByText(/spillover/i)).toBeInTheDocument();
+    expect(screen.queryByText('Mild spillover')).not.toBeInTheDocument();
+    expect(screen.queryByText('High spillover')).not.toBeInTheDocument();
   });
 
   it('disables controls and displays reason when paused (e.g. during Daily Expedition)', () => {

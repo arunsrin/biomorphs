@@ -114,5 +114,5 @@
 
 .mutagen-pill.is-high {
   background: rgba(248, 113, 113, 0.18);
-  color: var(--status-danger);
+  color: var(--status-err);
 }

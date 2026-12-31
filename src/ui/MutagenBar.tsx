@@ -56,7 +56,7 @@ export function MutagenBar({
                 }
                 onClick={() => onTogglePin(locus.id)}
               >
-                {isPinned ? '🔒 ' : ''}
+                {isPinned && <span aria-hidden="true">🔒 </span>}
                 {locus.shortLabel}
               </button>
             );

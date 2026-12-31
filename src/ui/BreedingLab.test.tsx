@@ -754,5 +754,9 @@ describe('BreedingLab', () => {
     expect(screen.getByText(/Natural drift active during Daily Expeditions/i)).toBeInTheDocument();
     expect(screen.getByLabelText('Mutagen')).toBeDisabled();
     expect(screen.getByLabelText('Mutagen')).toHaveValue('none');
+    expect(screen.getByRole('button', { name: 'Body' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Body' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Head' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Head' })).toHaveAttribute('aria-pressed', 'false');
   });
 });

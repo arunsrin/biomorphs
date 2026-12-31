@@ -102,6 +102,7 @@ export interface DirectedMutationResult {
 }
 
 function wrapHue(value: number): number {
+  if (!Number.isFinite(value)) return 0;
   const mod = value % 360;
   return mod < 0 ? mod + 360 : mod;
 }
@@ -327,7 +328,10 @@ export function mutateGenomeDirected(
   options: DirectedMutationOptions = {},
 ): DirectedMutationResult {
   const pinnedApplied = normalizePinnedGenes(options.pinnedGenes);
-  const mutagenApplied: TargetedMutagenId = options.mutagen ?? 'none';
+  const rawMutagen = options.mutagen ?? 'none';
+  const mutagenApplied: TargetedMutagenId = TARGETED_MUTAGENS.some((m) => m.id === rawMutagen)
+    ? rawMutagen
+    : 'none';
   const base = mutateGenomeWithRoll(parent, intensity, rng);
   const working = cloneGenome(base.genome);
 
