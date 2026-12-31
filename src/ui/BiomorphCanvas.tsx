@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { BiomorphGenome } from '../domain';
+import type { BiomorphGenome, CosmeticStyleId, StudioBackdropId } from '../domain';
 import {
   drawBiomorph,
   type BiomorphDetailLevel,
@@ -13,6 +13,8 @@ export interface BiomorphCanvasProps {
   animated?: boolean;
   detail?: BiomorphDetailLevel;
   background?: RenderBiomorphOptions['background'];
+  studioBackdrop?: StudioBackdropId;
+  cosmeticStyle?: CosmeticStyleId;
   paddingRatio?: number;
   facingAngle?: number;
   showGlowAura?: boolean;
@@ -46,6 +48,8 @@ export function BiomorphCanvas({
   animated = false,
   detail = 'full',
   background = 'transparent',
+  studioBackdrop,
+  cosmeticStyle,
   paddingRatio = 0.14,
   facingAngle = 0,
   showGlowAura = true,
@@ -73,6 +77,8 @@ export function BiomorphCanvas({
         animated: animatePose,
         detail,
         background,
+        studioBackdrop,
+        cosmeticStyle,
         paddingRatio,
         facingAngle,
         showGlowAura,
@@ -97,7 +103,7 @@ export function BiomorphCanvas({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [genome, width, height, animated, detail, background, paddingRatio, facingAngle, showGlowAura, time]);
+  }, [genome, width, height, animated, detail, background, studioBackdrop, cosmeticStyle, paddingRatio, facingAngle, showGlowAura, time]);
 
   const ariaLabel =
     label ??

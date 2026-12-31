@@ -1,0 +1,144 @@
+.cosmetics-modal {
+  width: min(100%, 860px);
+  max-height: min(94vh, 820px);
+  padding: 1.15rem 1.35rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.cosmetics-modal .modal-header {
+  margin-bottom: 0.15rem;
+}
+
+.cosmetics-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.cosmetics-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  text-align: center;
+}
+
+.cosmetics-stage canvas {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+}
+
+.cosmetics-caption {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
+.cosmetics-ethics-note {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.cosmetics-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.cosmetics-group h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.88rem;
+}
+
+.cosmetics-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.cosmetics-option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.cosmetics-option.is-active {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+}
+
+.cosmetics-option:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.cosmetics-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.cosmetics-option-desc {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.cosmetics-tier-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+}
+
+.cosmetics-tier-badge.is-free {
+  color: var(--status-ok);
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+.cosmetics-tier-badge.is-preview {
+  color: var(--accent-primary);
+  border-color: var(--border-accent);
+}
+
+.cosmetics-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.cosmetics-footer-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+@media (max-width: 720px) {
+  .cosmetics-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .cosmetics-option-grid {
+    grid-template-columns: 1fr;
+  }
+}

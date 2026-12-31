@@ -27,3 +27,9 @@ export {
   screenToWorld,
   type ArenaTransform,
 } from './biosphereRenderer';
+
+export {
+  drawCosmeticOverlay,
+  drawCosmeticUnderlay,
+  drawStudioBackdrop,
+} from './cosmeticLayers';

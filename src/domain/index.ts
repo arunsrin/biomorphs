@@ -232,3 +232,25 @@ export {
   type WildSimulationState,
   type WildSummary,
 } from './wildEvolution';
+
+export {
+  COSMETIC_STYLES,
+  createFreeDefaultEntitlementRepository,
+  createInMemoryEntitlementRepository,
+  DEFAULT_COSMETIC_CONFIG,
+  getCosmeticStyleMeta,
+  getStudioBackdropMeta,
+  isCosmeticItemUnlocked,
+  isCosmeticStyleId,
+  isStudioBackdropId,
+  resolveCosmeticConfig,
+  STUDIO_BACKDROPS,
+  SUPPORTER_COSMETICS_ENTITLEMENT,
+  type CosmeticStyleConfig,
+  type CosmeticStyleId,
+  type CosmeticStyleMeta,
+  type CosmeticTier,
+  type EntitlementRepository,
+  type StudioBackdropId,
+  type StudioBackdropMeta,
+} from './cosmetics';
