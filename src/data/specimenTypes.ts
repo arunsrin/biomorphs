@@ -46,3 +46,23 @@ export interface UpdateSpecimenPayload {
   name?: string;
   isPublic?: boolean;
 }
+
+export type GallerySort = 'recent' | 'fitness' | 'generation';
+
+export interface GalleryResponse {
+  specimens: PublicSpecimen[];
+  total: number;
+  hasMore: boolean;
+  nextOffset: number;
+}
+
+export interface AuthProvidersResponse {
+  local: true;
+  google: boolean;
+}
+
+export interface AuthIdentityRecord {
+  id: string;
+  provider: string;
+  createdAt: number;
+}

@@ -226,4 +226,55 @@ describe('App & AuthModal', () => {
     });
     expect(screen.getByRole('heading', { name: /Generation 1/i })).toBeInTheDocument();
   });
+
+  it('opens Community Gallery from header, disables lab shortcuts while open, and surfaces OAuth errors cleanly', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/gallery')) {
+        return new Response(
+          JSON.stringify({ specimens: [], total: 0, hasMore: false, nextOffset: 0 }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
+      }
+      if (url.endsWith('/api/auth/providers')) {
+        return new Response(JSON.stringify({ local: true, google: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ user: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    window.history.pushState({}, '', '/?auth_error=oauth_cancelled');
+    render(<App />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in was cancelled.');
+    expect(window.location.search).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Specimen Gallery/i })).toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('heading', { name: /Generation 0/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('heading', { name: /Specimen Gallery/i })).not.toBeInTheDocument();
+
+    // Google button appears when configured server-side
+    fireEvent.click(screen.getByRole('button', { name: /sign in \/ create account/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+        'href',
+        '/api/auth/google/start',
+      );
+    });
+  });
 });

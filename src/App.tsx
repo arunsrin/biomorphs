@@ -9,8 +9,20 @@ import {
   type BiosphereLaunchConfig,
   type ImportedSpecimenRequest,
 } from './ui/BreedingLab';
+import { GalleryModal } from './ui/GalleryModal';
 import { SharedSpecimenView } from './ui/SharedSpecimenView';
 import './App.css';
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_cancelled: 'Google sign-in was cancelled.',
+  oauth_state_invalid: 'Google sign-in expired or could not be verified. Please try again.',
+  oauth_exchange_failed: 'Could not complete Google sign-in. Please try again.',
+  oauth_profile_failed: 'Could not load your Google profile. Please try again.',
+  oauth_email_unverified: 'Your Google account email must be verified to sign in.',
+  oauth_link_session_invalid: 'Your session changed while linking Google. Please try again.',
+  oauth_already_linked: 'That Google account is already linked to another Watchmaker account.',
+  oauth_account_failed: 'Could not create your account right now. Please try again.',
+};
 
 function parseShareSlug(pathname: string): string | null {
   const match = pathname.match(/^\/s\/([a-zA-Z0-9-]+)\/?$/);
@@ -21,6 +33,7 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const [soundMuted, setSoundMutedState] = useState<boolean>(() => isSoundMuted());
   const [shareSlug, setShareSlug] = useState<string | null>(() =>
     typeof window !== 'undefined' ? parseShareSlug(window.location.pathname) : null,
@@ -31,6 +44,22 @@ export function App() {
   const importTokenRef = useRef(0);
 
   useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const oauthErr = url.searchParams.get('auth_error');
+    const oauthLinked = url.searchParams.get('auth_linked');
+    if (oauthErr || oauthLinked) {
+      if (oauthErr) {
+        setAuthError(OAUTH_ERROR_MESSAGES[oauthErr] ?? 'Sign-in could not be completed.');
+      }
+      url.searchParams.delete('auth_error');
+      url.searchParams.delete('auth_linked');
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
 
   const handleBackToLab = useCallback(() => {
     setBiosphereLaunch(null);
@@ -43,10 +72,21 @@ export function App() {
     setShareSlug(null);
   }, []);
 
+  const handleInspectGallerySlug = useCallback((slug: string) => {
+    const normalized = slug.toLowerCase();
+    const nextPath = `/s/${encodeURIComponent(normalized)}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setGalleryOpen(false);
+    setShareSlug(normalized);
+  }, []);
+
   const handleOpenSharedInLab = useCallback(
     (genome: BiomorphGenome, biome: EcosystemConfig) => {
       importTokenRef.current += 1;
       setPendingImport({ genome, biome, token: importTokenRef.current });
+      setGalleryOpen(false);
       navigateHome();
     },
     [navigateHome],
@@ -58,6 +98,7 @@ export function App() {
 
   const handleEnterSharedBiosphere = useCallback(
     (genome: BiomorphGenome, ecosystem: EcosystemConfig, generation: number) => {
+      setGalleryOpen(false);
       setBiosphereLaunch({ genome, ecosystem, generation });
     },
     [],
@@ -131,6 +172,13 @@ export function App() {
             <button
               type="button"
               className="btn btn-ghost"
+              onClick={() => setGalleryOpen(true)}
+            >
+              Gallery
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
               aria-pressed={!soundMuted}
               aria-label={soundMuted ? 'Sound effects muted — turn on' : 'Sound effects on — mute'}
               onClick={() => toggleSoundMuted()}
@@ -171,7 +219,7 @@ export function App() {
           />
         ) : (
           <BreedingLab
-            shortcutsDisabled={authOpen || inBiosphere}
+            shortcutsDisabled={authOpen || inBiosphere || galleryOpen}
             user={user}
             onEnterBiosphere={setBiosphereLaunch}
             onRequestAuth={() => setAuthOpen(true)}
@@ -187,6 +235,15 @@ export function App() {
           ecosystem={biosphereLaunch.ecosystem}
           generation={biosphereLaunch.generation}
           onBackToLab={handleBackToLab}
+        />
+      )}
+
+      {galleryOpen && (
+        <GalleryModal
+          onClose={() => setGalleryOpen(false)}
+          onInspectSlug={handleInspectGallerySlug}
+          onOpenInLab={handleOpenSharedInLab}
+          onEnterBiosphere={handleEnterSharedBiosphere}
         />
       )}
 

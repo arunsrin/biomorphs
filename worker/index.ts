@@ -23,6 +23,20 @@ import {
   listUserDailyRecords,
   parseIncomingDailyRecords,
 } from './daily';
+import {
+  buildOAuthStateCookie,
+  clearOAuthStateCookie,
+  generateOAuthState,
+  generatePkcePair,
+  getAuthProviders,
+  listUserIdentities,
+  parseGoogleUserInfo,
+  parseOAuthStateCookie,
+  sanitizeExternalUsername,
+  unlinkUserIdentity,
+  verifyOAuthStateMatch,
+} from './externalAuth';
+import { listPublicGallerySpecimens, parseGalleryParams } from './gallery';
 import { listUserLineageNodes, parseIncomingLineageNodes } from './lineage';
 import {
   buildPublicShareMeta,
@@ -444,6 +458,254 @@ app.post('/api/auth/recover', async (c) => {
     user: toAuthUser(row),
     recoveryCode: nextCode,
   });
+});
+
+app.get('/api/auth/providers', (c) => {
+  return c.json(getAuthProviders(c.env));
+});
+
+app.get('/api/auth/identities', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+  const identities = await listUserIdentities(c.env.biomorphs_db, user.id);
+  return c.json({ identities });
+});
+
+app.delete('/api/auth/identities/:id', async (c) => {
+  const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+  if (!user) {
+    return c.json({ error: 'Authentication required.' }, 401);
+  }
+  const id = c.req.param('id').trim();
+  if (!id || id.length > 100) {
+    return c.json({ error: 'Identity not found.' }, 404);
+  }
+  const result = await unlinkUserIdentity(c.env.biomorphs_db, user.id, id);
+  if (result === 'not-found') {
+    return c.json({ error: 'Identity not found.' }, 404);
+  }
+  if (result === 'last-identity') {
+    return c.json({ error: 'Cannot remove your only sign-in method.' }, 409);
+  }
+  return c.json({ ok: true });
+});
+
+app.get('/api/auth/google/start', async (c) => {
+  const providers = getAuthProviders(c.env);
+  if (!providers.google) {
+    return c.json({ error: 'Google sign-in is not configured.' }, 501);
+  }
+
+  const mode = c.req.query('mode') === 'link' ? 'link' : 'login';
+  let linkUserId: string | undefined;
+  let linkSessionHash: string | undefined;
+  if (mode === 'link') {
+    const rawToken = parseSessionCookie(c.req.header('cookie'));
+    const user = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+    if (!user || !rawToken) {
+      return c.json({ error: 'Authentication required to link Google.' }, 401);
+    }
+    linkUserId = user.id;
+    linkSessionHash = await sha256Hex(rawToken);
+  }
+
+  const state = generateOAuthState();
+  const { codeVerifier, codeChallenge } = await generatePkcePair();
+  const origin = new URL(c.req.url).origin;
+  const redirectUri = `${origin}/api/auth/google/callback`;
+
+  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authUrl.searchParams.set('client_id', c.env.GOOGLE_CLIENT_ID!.trim());
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('scope', 'openid profile email');
+  authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('code_challenge', codeChallenge);
+  authUrl.searchParams.set('code_challenge_method', 'S256');
+  authUrl.searchParams.set('prompt', 'select_account');
+
+  c.header(
+    'Set-Cookie',
+    buildOAuthStateCookie(
+      { state, codeVerifier, mode, linkUserId, linkSessionHash },
+      c.req.url,
+    ),
+  );
+  return c.redirect(authUrl.toString(), 302);
+});
+
+app.get('/api/auth/google/callback', async (c) => {
+  const providers = getAuthProviders(c.env);
+  if (!providers.google) {
+    return c.json({ error: 'Google sign-in is not configured.' }, 501);
+  }
+
+  const redirectWithError = (code: string) => {
+    c.header('Set-Cookie', clearOAuthStateCookie(c.req.url), { append: true });
+    return c.redirect(`/?auth_error=${encodeURIComponent(code)}`, 302);
+  };
+
+  if (c.req.query('error')) {
+    return redirectWithError('oauth_cancelled');
+  }
+
+  const queryCode = c.req.query('code') ?? '';
+  const queryState = c.req.query('state') ?? '';
+  const oauthCookie = parseOAuthStateCookie(c.req.header('cookie'));
+  if (!oauthCookie || !queryCode || !verifyOAuthStateMatch(oauthCookie.state, queryState)) {
+    return redirectWithError('oauth_state_invalid');
+  }
+
+  const origin = new URL(c.req.url).origin;
+  const redirectUri = `${origin}/api/auth/google/callback`;
+
+  let accessToken = '';
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: queryCode,
+        client_id: c.env.GOOGLE_CLIENT_ID!.trim(),
+        client_secret: c.env.GOOGLE_CLIENT_SECRET!.trim(),
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+        code_verifier: oauthCookie.codeVerifier,
+      }),
+    });
+    if (!tokenRes.ok) {
+      return redirectWithError('oauth_exchange_failed');
+    }
+    const tokenJson = (await tokenRes.json()) as { access_token?: unknown };
+    if (typeof tokenJson.access_token !== 'string' || !tokenJson.access_token) {
+      return redirectWithError('oauth_exchange_failed');
+    }
+    accessToken = tokenJson.access_token;
+  } catch {
+    return redirectWithError('oauth_exchange_failed');
+  }
+
+  let rawProfile: unknown;
+  try {
+    const userRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!userRes.ok) {
+      return redirectWithError('oauth_profile_failed');
+    }
+    rawProfile = await userRes.json();
+  } catch {
+    return redirectWithError('oauth_profile_failed');
+  }
+
+  const profile = parseGoogleUserInfo(rawProfile);
+  if (!profile || !profile.emailVerified) {
+    return redirectWithError('oauth_email_unverified');
+  }
+
+  const now = Date.now();
+  const existingIdentity = await c.env.biomorphs_db
+    .prepare(
+      `SELECT id, user_id FROM auth_identities WHERE provider = 'google' AND provider_subject = ?`,
+    )
+    .bind(profile.sub)
+    .first<{ id: string; user_id: string }>();
+
+  if (oauthCookie.mode === 'link') {
+    const rawToken = parseSessionCookie(c.req.header('cookie'));
+    const activeUser = await getAuthenticatedUser(c.env.biomorphs_db, c.req.header('cookie'));
+    const sessionHash = rawToken ? await sha256Hex(rawToken) : '';
+    if (
+      !activeUser ||
+      activeUser.id !== oauthCookie.linkUserId ||
+      sessionHash !== oauthCookie.linkSessionHash
+    ) {
+      return redirectWithError('oauth_link_session_invalid');
+    }
+    if (existingIdentity && existingIdentity.user_id !== activeUser.id) {
+      return redirectWithError('oauth_already_linked');
+    }
+    if (!existingIdentity) {
+      try {
+        await c.env.biomorphs_db
+          .prepare(
+            `INSERT INTO auth_identities (id, user_id, provider, provider_subject, created_at)
+             VALUES (?, ?, 'google', ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), activeUser.id, profile.sub, now)
+          .run();
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          return redirectWithError('oauth_already_linked');
+        }
+        throw err;
+      }
+    }
+    c.header('Set-Cookie', clearOAuthStateCookie(c.req.url), { append: true });
+    return c.redirect('/?auth_linked=google', 302);
+  }
+
+  let targetUserId: string | null = existingIdentity?.user_id ?? null;
+  if (!targetUserId) {
+    const newUserId = crypto.randomUUID();
+    const newIdentityId = crypto.randomUUID();
+    const seedBase = profile.name || 'explorer';
+    let created = false;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const randomSuffix = generateOAuthState().slice(0, 6);
+      const username =
+        attempt === 0
+          ? sanitizeExternalUsername(seedBase, randomSuffix)
+          : `explorer_${randomSuffix}`;
+      const displayName = validateDisplayName(profile.name, username);
+      try {
+        await c.env.biomorphs_db.batch([
+          c.env.biomorphs_db
+            .prepare(
+              `INSERT INTO users (id, username, display_name, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?)`,
+            )
+            .bind(newUserId, username, displayName, now, now),
+          c.env.biomorphs_db
+            .prepare(
+              `INSERT INTO auth_identities (id, user_id, provider, provider_subject, created_at)
+               VALUES (?, ?, 'google', ?, ?)`,
+            )
+            .bind(newIdentityId, newUserId, profile.sub, now),
+        ]);
+        targetUserId = newUserId;
+        created = true;
+        break;
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          // Concurrent callback may have created this Google identity; re-check once.
+          const raceIdentity = await c.env.biomorphs_db
+            .prepare(
+              `SELECT user_id FROM auth_identities WHERE provider = 'google' AND provider_subject = ?`,
+            )
+            .bind(profile.sub)
+            .first<{ user_id: string }>();
+          if (raceIdentity) {
+            targetUserId = raceIdentity.user_id;
+            created = true;
+            break;
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!created || !targetUserId) {
+      return redirectWithError('oauth_account_failed');
+    }
+  }
+
+  const token = await createSession(c.env.biomorphs_db, targetUserId);
+  c.header('Set-Cookie', clearOAuthStateCookie(c.req.url), { append: true });
+  c.header('Set-Cookie', buildSessionCookie(token, c.req.url), { append: true });
+  return c.redirect('/', 302);
 });
 
 app.get('/api/lineage', async (c) => {
@@ -1063,6 +1325,15 @@ app.put('/api/specimens/:id/snapshot', async (c) => {
   });
 
   return c.json({ specimen });
+});
+
+app.get('/api/gallery', async (c) => {
+  const url = new URL(c.req.url);
+  const params = parseGalleryParams(url.searchParams);
+  const result = await listPublicGallerySpecimens(c.env.biomorphs_db, params);
+  return c.json(result, 200, {
+    'Cache-Control': 'public, max-age=15',
+  });
 });
 
 app.get('/api/share/:slug', async (c) => {

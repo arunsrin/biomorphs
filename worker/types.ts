@@ -2,6 +2,8 @@ export interface Env {
   ASSETS: Fetcher;
   biomorphs_db: D1Database;
   biomorphs_assets: R2Bucket;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 export interface AuthUser {
