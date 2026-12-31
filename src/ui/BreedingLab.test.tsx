@@ -733,4 +733,26 @@ describe('BreedingLab', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Vault \(1\)/i })).toBeInTheDocument();
   });
+
+  it('locks traits and applies targeted mutagens, then clears and pauses them during Daily Expeditions', () => {
+    vi.spyOn(apiClient, 'getDailyLeaderboard').mockResolvedValue({
+      dateUtc: '2026-12-31',
+      entries: [],
+    });
+    render(<BreedingLab user={null} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Body' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Head' }));
+    expect(screen.getByText('Mild spillover')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Mutagen'), { target: { value: 'hox-pulse' } });
+    expect(screen.getByLabelText('Mutagen')).toHaveValue('hox-pulse');
+
+    // Starting a Daily Expedition clears and pauses pins/mutagens for fair competition
+    fireEvent.keyDown(window, { key: 'd' });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Start Daily Expedition/i }));
+    expect(screen.getByText(/Natural drift active during Daily Expeditions/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Mutagen')).toBeDisabled();
+    expect(screen.getByLabelText('Mutagen')).toHaveValue('none');
+  });
 });
